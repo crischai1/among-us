@@ -1,5 +1,6 @@
 import type { CompiledMap } from '../../shared/map';
 import type { ObstacleDef, StationDef } from '../../shared/map/types';
+import { wallFaceAbove } from './mapLayer';
 
 const OUT = '#12161d';
 
@@ -25,81 +26,251 @@ function circle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, 
   }
 }
 
+/** Soft shadow on the floor, down and to the right of a prop. */
+function shadowRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.fillStyle = 'rgba(10,15,28,0.13)';
+  for (const [o, g] of [[6, 1], [4, 4]]) {
+    ctx.beginPath();
+    ctx.roundRect(x + o - g, y + o - g + 2, w + g * 2 - 2, h + g * 2, r + g);
+    ctx.fill();
+  }
+}
+
+function shadowRound(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry = rx) {
+  ctx.fillStyle = 'rgba(10,15,28,0.13)';
+  for (const g of [1, 5]) {
+    ctx.beginPath();
+    ctx.ellipse(x + 4, y + 7, rx + g, ry + g, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** Lit rim along the top edge of a surface. */
+function gleam(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, alpha = 0.4) {
+  line(ctx, [x, y, x + w, y], `rgba(255,255,255,${alpha})`, 1.6);
+}
+
+/** A box seen from above and in front: a top surface over a front face `d` tall. */
+function block(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, d: number, r: number, top: string, front: string) {
+  rr(ctx, x, y, w, h, r, front);
+  rr(ctx, x, y, w, h - d, r, top);
+  gleam(ctx, x + r + 1, y + 3, w - r * 2 - 2);
+}
+
+function roundTable(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, seats: number) {
+  for (let i = 0; i < seats; i++) {
+    const a = ((i + 0.5) / seats) * Math.PI * 2;
+    const sx = x + Math.cos(a) * (r - 1);
+    const sy = y + Math.sin(a) * (r - 1);
+    circle(ctx, sx, sy + 2, 9, '#2f5f86', OUT, 2);
+    circle(ctx, sx, sy, 7, '#4d8dbd', OUT, 0);
+  }
+  circle(ctx, x, y + 5, r - 6, '#5a6675');
+  circle(ctx, x, y, r - 6, '#c3ccd6');
+  circle(ctx, x, y, (r - 6) * 0.8, '#d3dbe4', '#a9b5c2', 1.5);
+  ctx.beginPath();
+  ctx.arc(x, y, (r - 6) * 0.9, Math.PI * 1.08, Math.PI * 1.5);
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+}
+
 function drawButton(ctx: CanvasRenderingContext2D, b: { x: number; y: number }) {
-  circle(ctx, b.x, b.y + 4, 22, '#6d7784');
-  circle(ctx, b.x, b.y, 22, '#b9c2cc');
-  circle(ctx, b.x, b.y - 3, 15, '#c51a1a');
-  circle(ctx, b.x - 4, b.y - 7, 5, 'rgba(255,255,255,0.45)', OUT, 0);
+  circle(ctx, b.x, b.y + 5, 21, '#7d8896');
+  circle(ctx, b.x, b.y, 21, '#e2e8ef');
+  ctx.save();
+  ctx.setLineDash([7.3, 7.3]);
+  circle(ctx, b.x, b.y, 17.5, '#1b1f27', '#f2c230', 4);
+  ctx.restore();
+  circle(ctx, b.x, b.y + 1, 12, '#8e1420');
+  circle(ctx, b.x, b.y - 3, 12, '#e0303c');
+  ctx.beginPath();
+  ctx.ellipse(b.x - 3.5, b.y - 7, 5, 3, -0.5, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.fill();
 }
 
 function drawObstacle(ctx: CanvasRenderingContext2D, o: ObstacleDef, t: number) {
   const r = o.rect;
   const c = o.circle;
+  if (o.prop !== 'lava' && o.prop !== 'railing' && o.prop !== 'rocket' && o.prop !== 'rock' && o.prop !== 'barrels') {
+    if (r) shadowRect(ctx, r.x, r.y, r.w, r.h, 6);
+    else if (c) shadowRound(ctx, c.x, c.y, c.r);
+  }
   switch (o.prop) {
     case 'table':
-      circle(ctx, c!.x, c!.y + 4, c!.r, '#3d4550');
-      circle(ctx, c!.x, c!.y, c!.r, '#8e9aa8');
-      circle(ctx, c!.x, c!.y, c!.r * 0.72, '#a3afbc', OUT, 0);
+      roundTable(ctx, c!.x, c!.y, c!.r, 5);
       break;
-    case 'bigTable': {
-      circle(ctx, c!.x, c!.y + 5, c!.r, '#3d4550');
-      circle(ctx, c!.x, c!.y, c!.r, '#8e9aa8');
-      circle(ctx, c!.x, c!.y, c!.r * 0.75, '#a3afbc', OUT, 0);
+    case 'bigTable':
+      roundTable(ctx, c!.x, c!.y, c!.r, 8);
       break;
-    }
     case 'engine': {
-      rr(ctx, r!.x, r!.y, r!.w, r!.h, 18, '#6f7883');
-      rr(ctx, r!.x + 14, r!.y + 14, r!.w - 28, r!.h - 28, 12, '#8b949f');
-      const glow = 0.55 + Math.sin(t / 250) * 0.2;
-      circle(ctx, r!.x + r!.w / 2, r!.y + r!.h / 2, r!.w * 0.22, `rgba(255,150,40,${glow})`);
-      for (let i = 0; i < 3; i++) rr(ctx, r!.x - 10, r!.y + 25 + i * 45, 14, 26, 4, '#555e69');
+      // A thruster on a cradle: finned casing, exhaust bell on the left, hot core behind a grille.
+      const { x, y, w, h } = r!;
+      const cy = y + h / 2;
+      const hot = 0.6 + Math.sin(t / 250) * 0.2;
+      rr(ctx, x + 26, y + 4, w - 30, h - 8, 10, '#454f5e');
+      for (const by of [y + 12, y + h - 30]) rr(ctx, x + 40, by, w - 60, 18, 4, '#6f7b8b', OUT, 2);
+      ctx.beginPath();
+      ctx.moveTo(x + 44, cy - 38);
+      ctx.lineTo(x, cy - 58);
+      ctx.quadraticCurveTo(x - 9, cy, x, cy + 58);
+      ctx.lineTo(x + 44, cy + 38);
+      ctx.closePath();
+      ctx.fillStyle = '#5d6877';
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = OUT;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(x + 2, cy, 8, 50, 0, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255,${130 + hot * 60},50,${hot})`;
+      ctx.fill();
+      ctx.stroke();
+      rr(ctx, x + 36, cy - 48, w - 52, 96, 22, '#a3aebb');
+      rr(ctx, x + 38, cy + 20, w - 56, 26, 14, 'rgba(40,50,70,0.22)', OUT, 0);
+      gleam(ctx, x + 56, cy - 41, w - 92, 0.6);
+      for (let i = 0; i < 3; i++) rr(ctx, x + 50 + i * 13, cy - 52, 7, 104, 3, '#c9552e', OUT, 2);
+      circle(ctx, x + w - 46, cy, 27, '#39424f');
+      circle(ctx, x + w - 46, cy, 20, '#2a1a12', OUT, 0);
+      circle(ctx, x + w - 46, cy, 19, `rgba(255,${120 + hot * 90},50,${hot})`, OUT, 0);
+      for (let i = -1; i <= 1; i++) line(ctx, [x + w - 46 + i * 11, cy - 22, x + w - 46 + i * 11, cy + 22], '#39424f', 4);
       break;
     }
     case 'reactorCore': {
+      // A plasma sphere held in a segmented ring.
+      const { x, y, r: cr } = c!;
       const pulse = 0.5 + Math.sin(t / 400) * 0.25;
-      circle(ctx, c!.x, c!.y, c!.r + 10, '#39424f');
-      circle(ctx, c!.x, c!.y, c!.r, '#1d6fa3');
-      circle(ctx, c!.x, c!.y, c!.r * 0.6, `rgba(120,220,255,${pulse})`, OUT, 0);
+      circle(ctx, x, y + 6, cr + 10, '#28303c');
+      circle(ctx, x, y, cr + 10, '#77859a');
+      for (let i = 0; i < 8; i++) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate((i / 8) * Math.PI * 2 + Math.PI / 8);
+        rr(ctx, cr - 6, -6, 18, 12, 3, i % 2 ? '#f2c230' : '#3b4657', OUT, 2);
+        ctx.restore();
+      }
+      circle(ctx, x, y, cr - 5, '#0f3550');
+      const g = ctx.createRadialGradient(x - 8, y - 10, 3, x, y, cr - 6);
+      g.addColorStop(0, '#f2fdff');
+      g.addColorStop(0.35, `rgba(130,232,255,${0.75 + pulse * 0.3})`);
+      g.addColorStop(1, 'rgba(28,120,190,0.55)');
+      ctx.beginPath();
+      ctx.arc(x, y, cr - 7, 0, Math.PI * 2);
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(t / 1100);
+      ctx.strokeStyle = 'rgba(235,253,255,0.75)';
+      ctx.lineWidth = 2.2;
+      for (let i = 0; i < 3; i++) {
+        ctx.rotate((Math.PI * 2) / 3);
+        ctx.beginPath();
+        ctx.arc(0, 0, cr * (0.4 + i * 0.14), 0, 1.2);
+        ctx.stroke();
+      }
+      ctx.restore();
       break;
     }
-    case 'crates':
-      rr(ctx, r!.x, r!.y, r!.w, r!.h, 4, '#8a6a40');
+    case 'crates': {
+      // Strapped cargo cases; long footprints hold two.
+      const { x, y, w, h } = r!;
+      const n = w > h * 1.25 ? 2 : 1;
+      for (let i = 0; i < n; i++) {
+        const cw = w / n;
+        const cx = x + i * cw;
+        const d = Math.min(34, h * 0.32);
+        block(ctx, cx, y, cw, h, d, 5, i ? '#c9954f' : '#b98444', i ? '#96682f' : '#875c2a');
+        rr(ctx, cx + 8, y + 8, cw - 16, h - d - 16, 3, 'rgba(255,255,255,0.10)', 'rgba(70,42,14,0.5)', 1.5);
+        for (const k of [0.27, 0.73]) {
+          ctx.fillStyle = '#4c5a6d';
+          ctx.fillRect(cx + cw * k - 4, y + 1.5, 8, h - 3);
+          rr(ctx, cx + cw * k - 6, y + h - d + 6, 12, 9, 2, '#dfe5ec', OUT, 1.5);
+        }
+      }
+      break;
+    }
+    case 'bed': {
+      const { x, y, w, h } = r!;
+      block(ctx, x, y, w, h, 7, 7, '#f5f8fb', '#8fa0b3');
+      rr(ctx, x + 4, y + 4, w * 0.62, h - 15, 5, '#5fb3c8', OUT, 1.5);
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillRect(x + w * 0.52, y + 5, 7, h - 17);
+      rr(ctx, x + w - 29, y + 5, 22, h - 17, 6, '#ffffff', '#93a3b5', 1.5);
+      break;
+    }
+    case 'desk': {
+      const { x, y, w, h } = r!;
+      block(ctx, x, y, w, h, Math.min(8, h * 0.3), 4, '#6b788a', '#3b4554');
+      const n = Math.max(1, Math.floor((w - 10) / 38));
+      const step = (w - 10) / n;
+      for (let i = 0; i < n; i++) {
+        const mx = x + 5 + i * step + 3;
+        rr(ctx, mx, y + 3, step - 6, Math.min(24, h * 0.7), 3, '#222a36', OUT, 2);
+        rr(ctx, mx + 3, y + 6, step - 12, Math.min(24, h * 0.7) - 6, 1.5, i % 2 ? '#2c7fae' : '#256a94', OUT, 0);
+        const py = y + 6 + Math.min(18, h * 0.7 - 6) / 2;
+        line(ctx, [mx + 5, py + 2, mx + 9, py - 2, mx + 13, py + 1 + Math.sin(t / 300 + i) * 2, mx + step - 14, py - 1], '#a5ecff', 1.4);
+      }
+      if (h > 36) for (let i = 0; i < n * 3; i++) rr(ctx, x + 10 + i * ((w - 20) / (n * 3)), y + 24, 7, 5, 1, ['#e8edf3', '#f2c230', '#5fd0ff'][i % 3], OUT, 0.8);
+      break;
+    }
+    case 'navConsole': {
+      const { x, y, w, h } = r!;
+      block(ctx, x, y, w, h, 9, 7, '#6b788a', '#3b4554');
+      rr(ctx, x + 6, y + 8, w - 12, h - 34, 4, '#0d2740', OUT, 2);
+      ctx.save();
       ctx.beginPath();
-      ctx.moveTo(r!.x + 6, r!.y + 6);
-      ctx.lineTo(r!.x + r!.w - 6, r!.y + r!.h - 6);
-      ctx.moveTo(r!.x + r!.w - 6, r!.y + 6);
-      ctx.lineTo(r!.x + 6, r!.y + r!.h - 6);
-      ctx.strokeStyle = '#5e4526';
-      ctx.lineWidth = 3;
+      ctx.rect(x + 7, y + 9, w - 14, h - 36);
+      ctx.clip();
+      for (let i = 1; i < 6; i++) line(ctx, [x, y + 8 + i * 12, x + w, y + 8 + i * 12], 'rgba(95,208,255,0.25)', 1);
+      line(ctx, [x + 12, y + h - 32, x + w * 0.6, y + h * 0.4, x + w - 14, y + 16], '#5fd0ff', 2);
+      circle(ctx, x + w - 14, y + 17, 3, '#ffd23b', OUT, 0);
+      ctx.restore();
+      for (let i = 0; i < 3; i++) circle(ctx, x + 12 + i * 10, y + h - 18, 3, ['#ff5d5d', '#ffd23b', '#5fe08a'][i], OUT, 1);
+      break;
+    }
+    case 'chair': {
+      const { x, y, r: cr } = c!;
+      circle(ctx, x, y + 4, cr * 0.95, '#2f3846');
+      circle(ctx, x, y, cr * 0.95, '#56657a');
+      circle(ctx, x, y + 2, cr * 0.66, '#4d8dbd', OUT, 2);
+      ctx.beginPath();
+      ctx.arc(x, y, cr * 0.78, Math.PI * 0.95, Math.PI * 2.05);
+      ctx.strokeStyle = OUT;
+      ctx.lineWidth = 11;
+      ctx.stroke();
+      ctx.strokeStyle = '#8fa0b3';
+      ctx.lineWidth = 7;
       ctx.stroke();
       break;
-    case 'bed':
-      rr(ctx, r!.x, r!.y, r!.w, r!.h, 6, '#e9eef3');
-      rr(ctx, r!.x + r!.w - 24, r!.y + 5, 18, r!.h - 10, 5, '#ffffff', OUT, 1.5);
-      break;
-    case 'desk':
-      rr(ctx, r!.x, r!.y, r!.w, r!.h, 4, '#39424e');
-      for (let x = r!.x + 10; x < r!.x + r!.w - 20; x += 36) rr(ctx, x, r!.y + 4, 26, r!.h - 10, 3, '#3fa9d6', OUT, 1.5);
-      break;
-    case 'navConsole':
-      rr(ctx, r!.x, r!.y, r!.w, r!.h, 6, '#39424e');
-      rr(ctx, r!.x + 8, r!.y + 10, r!.w - 16, r!.h - 20, 4, '#46d2ff', OUT, 1.5);
-      break;
-    case 'chair':
-      circle(ctx, c!.x, c!.y, c!.r, '#4b5563');
-      circle(ctx, c!.x, c!.y, c!.r * 0.6, '#667080', OUT, 0);
-      break;
+    }
     case 'adminTable': {
-      rr(ctx, r!.x, r!.y, r!.w, r!.h, 8, '#3a4452');
-      ctx.globalAlpha *= 0.6 + Math.sin(t / 300) * 0.15;
-      rr(ctx, r!.x + 8, r!.y + 8, r!.w - 16, r!.h - 16, 5, '#2fe07a', OUT, 0);
-      ctx.globalAlpha = 1;
+      // Holo table with a live grid.
+      const { x, y, w, h } = r!;
+      block(ctx, x, y, w, h, 9, 9, '#7a889b', '#3b4554');
+      rr(ctx, x + 8, y + 7, w - 16, h - 25, 5, '#0c3a33', OUT, 2);
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(x + 9, y + 8, w - 18, h - 27, 4);
+      ctx.clip();
+      ctx.fillStyle = `rgba(60,235,165,${0.2 + Math.sin(t / 500) * 0.05})`;
+      ctx.fillRect(x, y, w, h);
+      for (let gx = x + 16; gx < x + w - 8; gx += 12) line(ctx, [gx, y, gx, y + h], 'rgba(120,255,205,0.2)', 1);
+      for (let gy = y + 16; gy < y + h - 16; gy += 12) line(ctx, [x, gy, x + w, gy], 'rgba(120,255,205,0.2)', 1);
+      const sweep = (t / 2600) % 1;
+      line(ctx, [x + 8 + sweep * (w - 16), y, x + 8 + sweep * (w - 16), y + h], 'rgba(190,255,230,0.55)', 2);
+      for (const [px, py] of [[0.25, 0.35], [0.55, 0.55], [0.78, 0.3]]) circle(ctx, x + w * px, y + h * py, 3, '#b8ffe2', OUT, 0);
+      ctx.restore();
       break;
     }
-    case 'box':
-      rr(ctx, r!.x, r!.y, r!.w, r!.h, 4, '#9aa3ad');
-      rr(ctx, r!.x + 6, r!.y + 6, r!.w - 12, r!.h - 12, 3, '#b3bbc4', OUT, 1.5);
+    case 'box': {
+      const { x, y, w, h } = r!;
+      block(ctx, x, y, w, h, h * 0.3, 5, '#a9b6c5', '#6c7a8c');
+      rr(ctx, x + 7, y + 7, w - 14, h * 0.7 - 14, 3, '#bfcad6', 'rgba(30,40,60,0.45)', 1.5);
+      rr(ctx, x + w / 2 - 8, y + h * 0.7 + 3, 16, 7, 2, '#f2c230', OUT, 1.5);
       break;
+    }
     // ---- MIRA HQ ----
     case 'rocket': {
       // The dropship on the Launchpad, nose up, standing on its fins.
@@ -294,13 +465,12 @@ function drawObstacle(ctx: CanvasRenderingContext2D, o: ObstacleDef, t: number) 
       const n = Math.max(1, Math.floor(h / w));
       for (let i = 0; i < n; i++) {
         const cy = y + (i + 0.5) * (h / n);
+        shadowRound(ctx, x + w / 2, cy, w / 2);
         circle(ctx, x + w / 2, cy, w / 2, i % 2 ? '#e0a526' : '#d4892a');
         circle(ctx, x + w / 2, cy, w / 2 - 6, 'rgba(0,0,0,0)', '#8a5a14', 2);
-        ctx.font = `${Math.round(w * 0.4)}px sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#3a2508';
-        ctx.fillText('☢', x + w / 2, cy + 1);
+        circle(ctx, x + w / 2, cy, w * 0.2, '#f2c230', OUT, 1.5);
+        line(ctx, [x + w / 2, cy - 5, x + w / 2, cy + 1], OUT, 2.4);
+        circle(ctx, x + w / 2, cy + 4.5, 1.4, OUT, OUT, 0);
       }
       break;
     }
@@ -354,7 +524,14 @@ function drawObstacle(ctx: CanvasRenderingContext2D, o: ObstacleDef, t: number) 
       glow.addColorStop(0.5, '#ff5a1f');
       glow.addColorStop(1, '#ffb13b');
       ctx.fillStyle = glow;
-      ctx.fillRect(x + 10, y + 8, w - 20, h - 16);
+      ctx.fillRect(x - 10, y - h * 0.1, w * 1.1, h * 1.3);
+      // Cooled crust around the shore.
+      ctx.lineWidth = 24;
+      ctx.strokeStyle = 'rgba(120,34,16,0.55)';
+      ctx.stroke();
+      ctx.lineWidth = 12;
+      ctx.strokeStyle = '#4a2a26';
+      ctx.stroke();
       for (let i = 0; i < 7; i++) {
         const k = (t / 2400 + i / 7) % 1;
         circle(ctx, x + 20 + ((i * 97) % (w - 40)), y + h * (0.8 - k * 0.6), 4 + (1 - k) * 5, `rgba(255,230,120,${1 - k})`, OUT, 0);
@@ -388,10 +565,10 @@ function drawObstacle(ctx: CanvasRenderingContext2D, o: ObstacleDef, t: number) 
     }
     case 'tree': {
       const { x, y, r: cr } = c!;
-      circle(ctx, x, y, cr + 8, '#6b4a2d');
+      circle(ctx, x, y, cr, '#6b4a2d');
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2 + Math.sin(t / 1500) * 0.05;
-        circle(ctx, x + Math.cos(a) * cr * 0.55, y + Math.sin(a) * cr * 0.55, cr * 0.5, i % 2 ? '#3f7a3a' : '#4f8f45');
+        circle(ctx, x + Math.cos(a) * cr * 0.5, y + Math.sin(a) * cr * 0.5, cr * 0.42, i % 2 ? '#3f7a3a' : '#4f8f45');
       }
       circle(ctx, x, y, cr * 0.55, '#5fa84f');
       break;
@@ -457,10 +634,22 @@ function drawObstacle(ctx: CanvasRenderingContext2D, o: ObstacleDef, t: number) 
       circle(ctx, x, y + 6, cr, '#3a4250');
       circle(ctx, x, y, cr, '#5b6573');
       circle(ctx, x, y, cr * 0.72, 'rgba(160,230,255,0.55)', OUT, 2);
-      ctx.font = `${Math.round(cr * 0.7)}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('💎', x, y + Math.sin(t / 700) * 3);
+      {
+        const fy = y + Math.sin(t / 700) * 3;
+        const q = cr * 0.36;
+        ctx.beginPath();
+        ctx.moveTo(x, fy - q * 1.2);
+        ctx.lineTo(x + q, fy - q * 0.2);
+        ctx.lineTo(x, fy + q * 1.2);
+        ctx.lineTo(x - q, fy - q * 0.2);
+        ctx.closePath();
+        ctx.fillStyle = '#b48cff';
+        ctx.fill();
+        ctx.strokeStyle = OUT;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        line(ctx, [x - q, fy - q * 0.2, x + q, fy - q * 0.2, x, fy - q * 1.2, x, fy + q * 1.2], 'rgba(255,255,255,0.55)', 1.3);
+      }
       break;
     }
     case 'drillRig': {
@@ -616,10 +805,50 @@ function line(ctx: CanvasRenderingContext2D, pts: number[], color: string, w = 2
   ctx.stroke();
 }
 
+/** Things that stand on the floor rather than hang on a wall. */
+const FLOOR_KINDS = new Set<StationDef['kind']>(['scan', 'laptop', 'waterways', 'telescope', 'cams', 'admin']);
+const mountCache = new WeakMap<CompiledMap, Map<string, StationDef>>();
+
+/**
+ * Consoles just below a wall hang on its face instead of lying on the floor.
+ * Only the drawing moves: they are still used from the same spot.
+ */
+function mounts(map: CompiledMap): Map<string, StationDef> {
+  let m = mountCache.get(map);
+  if (m) return m;
+  m = new Map();
+  for (const s of map.def.stations) {
+    const sh = stationShape(s);
+    const outdoorMast = s.kind === 'node' && !s.main;
+    if (!sh || outdoorMast || FLOOR_KINDS.has(s.kind)) continue;
+    const half = sh.kind === 'rect' ? sh.w / 2 : sh.rx;
+    const wall = wallFaceAbove(map, s.x, s.y, half + 1);
+    if (wall === null) continue;
+    // Not through a desk or a bench standing in between.
+    const blocked = map.def.obstacles.some((o) => o.rect && s.x + half > o.rect.x && s.x - half < o.rect.x + o.rect.w && o.rect.y < s.y && o.rect.y + o.rect.h > wall);
+    if (!blocked) m.set(s.id, { ...s, y: wall - 23 });
+  }
+  mountCache.set(map, m);
+  return m;
+}
+
+/** Consoles hanging on walls: drawn with the walls, above the fog. */
+export function drawWallStations(ctx: CanvasRenderingContext2D, map: CompiledMap, t: number): void {
+  for (const s of mounts(map).values()) drawStation(ctx, s, t, true);
+}
+
 /** Each station kind gets its own look so tasks are recognisable at a glance. */
-function drawStation(ctx: CanvasRenderingContext2D, s: StationDef, t: number) {
+function drawStation(ctx: CanvasRenderingContext2D, s: StationDef, t: number, onWall = false) {
   const sh = stationShape(s);
   if (!sh) return;
+  if (onWall) {
+    ctx.fillStyle = 'rgba(10,15,28,0.3)';
+    shapePath(ctx, sh.kind === 'rect' ? { ...sh, y: sh.y + 4 } : { ...sh, y: sh.y + 4 }, 1);
+    ctx.fill();
+  } else if (s.kind !== 'scan' && s.kind !== 'laptop') {
+    if (sh.kind === 'rect') shadowRect(ctx, sh.x, sh.y, sh.w, sh.h, sh.r);
+    else shadowRound(ctx, sh.x, sh.y, sh.rx, sh.ry);
+  }
   const { x, y } = s;
   switch (s.kind) {
     case 'wires': {
@@ -1040,7 +1269,8 @@ function drawMark(ctx: CanvasRenderingContext2D, s: StationDef, sh: Shape | null
 export function drawProps(ctx: CanvasRenderingContext2D, map: CompiledMap, t: number): void {
   for (const o of map.def.obstacles) drawObstacle(ctx, o, t);
   if (map.def.button) drawButton(ctx, map.def.button);
-  for (const s of map.def.stations) drawStation(ctx, s, t);
+  const hung = mounts(map);
+  for (const s of map.def.stations) if (!hung.has(s.id)) drawStation(ctx, s, t);
 }
 
 /** Outlines and icon badges; drawn above walls so badges on wall-mounted stations aren't hidden. */
@@ -1057,30 +1287,38 @@ export function drawStationMarks(
     if (!sab && !icon) continue;
     if (!visible(s.x, s.y)) continue;
     const near = marks.inRange === s.id;
-    if (sab) drawMark(ctx, s, markShape(map, s), t, '#ff3b3b', near, '⚠️');
-    else drawMark(ctx, s, markShape(map, s), t, '#ffffff', near, icon!);
+    const at = mounts(map).get(s.id) ?? s;
+    if (sab) drawMark(ctx, at, markShape(map, at), t, '#ff3b3b', near, '⚠️');
+    else drawMark(ctx, at, markShape(map, at), t, '#ffffff', near, icon!);
   }
 }
 
 export function drawVents(ctx: CanvasRenderingContext2D, map: CompiledMap, highlight: string | null): void {
   for (const v of map.def.vents) {
-    rr(ctx, v.x - 20, v.y - 12, 40, 24, 4, '#56606c', highlight === v.id ? '#ff4040' : OUT, highlight === v.id ? 3.5 : 2.5);
-    ctx.strokeStyle = '#2a313b';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    for (let i = -12; i <= 12; i += 8) {
-      ctx.moveTo(v.x + i, v.y - 7);
-      ctx.lineTo(v.x + i, v.y + 7);
+    const { x, y } = v;
+    const lit = highlight === v.id;
+    rr(ctx, x - 22, y - 14, 44, 28, 6, '#8592a3', lit ? '#ff4040' : OUT, lit ? 3.5 : 2.5);
+    gleam(ctx, x - 16, y - 11, 32, 0.45);
+    rr(ctx, x - 17, y - 9, 34, 18, 3, '#1c232e', OUT, 1.5);
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = '#5f6c7d';
+      ctx.fillRect(x - 16, y - 7 + i * 5.6, 32, 3);
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(x - 16, y - 7 + i * 5.6, 32, 1);
     }
-    ctx.stroke();
+    for (const [dx, dy] of [[-19, -11], [19, -11], [-19, 11], [19, 11]]) circle(ctx, x + dx, y + dy, 1.3, '#39424f', OUT, 0);
   }
 }
 
 export function drawCameras(ctx: CanvasRenderingContext2D, map: CompiledMap, inUse: boolean, t: number): void {
   for (const c of map.cameras) {
-    rr(ctx, c.x - 9, c.y - 7, 18, 14, 4, '#9aa3ad');
-    circle(ctx, c.x, c.y, 4, '#1b1f27', OUT, 0);
-    if (inUse && Math.floor(t / 500) % 2 === 0) circle(ctx, c.x + 6, c.y - 5, 3, '#ff2a2a', OUT, 0);
+    const wall = wallFaceAbove(map, c.x, c.y, 12);
+    const y = wall === null ? c.y : wall - 28;
+    rr(ctx, c.x - 4, y - 12, 8, 8, 2, '#4a5668', OUT, 2);
+    rr(ctx, c.x - 11, y - 7, 22, 15, 5, '#c9d2dc', OUT, 2.2);
+    circle(ctx, c.x, y + 0.5, 5, '#1b2434', OUT, 1.5);
+    circle(ctx, c.x - 1.5, y - 1, 1.6, '#7fd6ff', OUT, 0);
+    if (inUse && Math.floor(t / 500) % 2 === 0) circle(ctx, c.x + 8, y - 5, 2.6, '#ff2a2a', OUT, 0);
   }
 }
 
@@ -1188,35 +1426,65 @@ export function drawSensors(ctx: CanvasRenderingContext2D, map: CompiledMap, t: 
 }
 
 export function drawDoors(ctx: CanvasRenderingContext2D, map: CompiledMap, closed: readonly string[]): void {
+  ctx.lineCap = 'butt';
   for (const d of map.def.doors) {
-    const { x1, y1, x2, y2 } = d.seg;
     const isClosed = closed.includes(d.id);
-    ctx.lineCap = 'butt';
     if (d.auto) {
       drawAutoDoor(ctx, d.seg, isClosed);
       continue;
     }
+    const { x1, y1, x2, y2 } = d.seg;
+    const horiz = y1 === y2;
+    const lamp = isClosed ? '#ff4a4a' : '#5fe08a';
     if (isClosed) {
-      ctx.strokeStyle = OUT;
-      ctx.lineWidth = 14;
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
-      ctx.strokeStyle = '#8c96a3';
-      ctx.lineWidth = 9;
-      ctx.stroke();
-      ctx.strokeStyle = '#d19a1f';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([8, 8]);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      // Two steel leaves with a hazard stripe down the seam; doors across a hall also show their front.
+      if (horiz) {
+        const mid = (x1 + x2) / 2;
+        for (const [a, b] of [[x1, mid], [mid, x2]]) {
+          rr(ctx, a, y1 - 36, b - a, 40, 2, '#93a1b3');
+          gleam(ctx, a + 4, y1 - 32, b - a - 8, 0.5);
+          rr(ctx, a + 8, y1 - 26, b - a - 16, 20, 3, '#7b899c', 'rgba(20,28,44,0.6)', 1.5);
+        }
+        ctx.fillStyle = '#f2c230';
+        ctx.fillRect(mid - 5, y1 - 34, 10, 36);
+        line(ctx, [mid, y1 - 36, mid, y1 + 4], OUT, 2.5);
+      } else {
+        rr(ctx, x1 - 7, y1, 14, y2 - y1, 2, '#93a1b3');
+        line(ctx, [x1 - 3, y1 + 6, x1 - 3, y2 - 6], 'rgba(255,255,255,0.45)', 2);
+        const mid = (y1 + y2) / 2;
+        ctx.fillStyle = '#f2c230';
+        ctx.fillRect(x1 - 5.5, mid - 6, 11, 12);
+        line(ctx, [x1 - 7, mid, x1 + 7, mid], OUT, 2.5);
+      }
+    }
+    // Frame posts with a status lamp.
+    for (const [x, y, dir] of [[x1, y1, 1], [x2, y2, -1]] as const) {
+      const px = horiz ? x + dir * 4 : x;
+      const py = horiz ? y : y + dir * 4;
+      const [w, h] = horiz ? [10, 20] : [20, 10];
+      rr(ctx, px - w / 2, py - h / 2, w, h, 3, '#4a5668', OUT, 2);
+      circle(ctx, px, py, 2.4, lamp, OUT, 0);
+    }
+  }
+}
+
+/** Metal sills in the floor of every doorway, so rooms meet at a threshold. */
+export function drawSills(ctx: CanvasRenderingContext2D, map: CompiledMap): void {
+  for (const d of map.def.doors) {
+    const { x1, y1, x2, y2 } = d.seg;
+    const horiz = y1 === y2;
+    const [x, y, w, h] = horiz ? [x1, y1 - 7, x2 - x1, 14] : [x1 - 7, y1, 14, y2 - y1];
+    ctx.fillStyle = '#59667a';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    for (let i = 8; i < (horiz ? w : h) - 4; i += 9) ctx.fillRect(horiz ? x + i : x + 3, horiz ? y + 3 : y + i, horiz ? 3 : 8, horiz ? 8 : 3);
+    ctx.fillStyle = 'rgba(12,18,34,0.55)';
+    if (horiz) {
+      ctx.fillRect(x, y, w, 1.5);
+      ctx.fillRect(x, y + h - 1.5, w, 1.5);
     } else {
-      // door frames
-      ctx.fillStyle = '#2b323d';
-      const horiz = y1 === y2;
-      ctx.fillRect(horiz ? x1 - 2 : x1 - 7, horiz ? y1 - 7 : y1 - 2, horiz ? 8 : 14, horiz ? 14 : 8);
-      ctx.fillRect(horiz ? x2 - 6 : x2 - 7, horiz ? y2 - 7 : y2 - 6, horiz ? 8 : 14, horiz ? 14 : 8);
+      ctx.fillRect(x, y, 1.5, h);
+      ctx.fillRect(x + w - 1.5, y, 1.5, h);
     }
   }
 }

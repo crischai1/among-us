@@ -1,9 +1,11 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { installAudio } from './audio/director';
 import './styles/app.css';
 import './styles/ui.css';
 
+installAudio();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />

@@ -1,6 +1,6 @@
 # Among Us (web)
 
-A browser-based Among Us clone with real-time online multiplayer. Everything is drawn in code: no image or audio assets.
+A browser-based Among Us clone with real-time online multiplayer. Everything is drawn and synthesised in code: no image or audio files. Mute with the speaker button; the volume slider is in Settings.
 
 - **Online rooms:** 6-letter room codes and invite links (`?room=CODE`), up to 15 players, up to 3 impostors.
 - **Roles:** Crewmate and Impostor, plus optional Engineer (vents), Scientist (portable vitals) and Shapeshifter.
@@ -106,13 +106,15 @@ Rooms live in memory, so **run exactly one instance**.
 
 ## Bots
 
-> **Beta:** bots are experimental. They may get stuck on some corners, and they play a simple strategy.
+> **Beta:** bots play every map and role, but they only pick keywords out of chat, so they can misread what people type.
 
-Bots run on the server (`server/bots/`) and play through the same messages a browser sends, so every move is checked like a real player's. They only react to what their character could see.
+Bots run on the server (`server/bots/`). A bot receives the same filtered messages a browser does and answers with the messages a browser would send, so every move is checked like a real player's. It has no access to the game itself: it can't know roles or positions its player couldn't see, and a shapeshifter fools it like anyone else.
 
-- **Crewmates** walk to their tasks (A* over the map grid), fix sabotages (they split up for reactor and O2), open Polus doors, report bodies, and call the emergency button after seeing someone vent.
-- **Impostors** pretend to do tasks, kill when nobody (or occasionally only one person) is watching, sometimes vent away, and sabotage.
-- **Meetings:** bots say where they were and what they saw (a kill, a vent, who was near the body or last with the victim), defend themselves when accused, and vote from their evidence plus the accusations in chat. Impostors lie and never vote for each other.
+- **Personality:** each bot has its own pace, nerve, talkativeness, trust and typing style, and keeps it while it's in the room.
+- **Crewmates** plan short routes between tasks, stay near others once people start dying, and avoid being alone with someone they suspect. They remember who they saw where and with whom, spot a kill, a vent or a faked task (the task bar didn't move), report bodies, and press the button when they have a good reason. Nearby bots go to fix a sabotage first; the rest join in if it takes too long.
+- **Impostors** fake tasks, look for people who are alone, and avoid witnesses they can see. Afterwards they vent, walk off, shut the doors behind them or report the body themselves, and they time sabotage around kills and the task bar.
+- **Special roles:** engineers take vents as shortcuts, scientists check vitals and call a meeting over an unreported death, and shapeshifters change out of sight before a kill and back after it.
+- **Meetings:** bots say what they saw, give alibis, vouch, ask questions, answer when addressed, and defend themselves. They understand names, colours and room names in chat ("red sus", "where?", "saw blue vent in elec"), notice when someone's story doesn't fit, and remember who made false accusations. Each votes on its own evidence at its own time. Impostors lie, and never vote for each other.
 - A room with only bots left is closed.
 
 Meeting chat uses built-in lines by default, with no network calls. For more natural chat, set a **free-tier** LLM key on the server (it is never sent to clients). Put it in a `.env` file in the project root (copy `.env.example`; `.env` is git-ignored) or set it as a real environment variable, which takes precedence. The server logs which chat mode it's using at startup.

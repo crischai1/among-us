@@ -9,7 +9,7 @@ import type { ClientMessage, ServerMessage } from '../shared/protocol';
 import { applySettingsPatch, DEFAULT_SETTINGS, type GameSettings } from '../shared/settings';
 import { stepPlayer } from '../shared/sim/movement';
 import { ROLES, type EntTuple, type Role, type RoomState } from '../shared/types';
-import { BOT_NAMES, BotBrain, BotTeam } from './bots/BotBrain';
+import { BOT_NAMES, BotBrain } from './bots/BotBrain';
 import { Game } from './game/Game';
 import { INPUT_BURST, queueInput, takeInputs, type Input } from './game/types';
 
@@ -68,7 +68,6 @@ export class ServerRoom {
   private nextEid = 1;
   private lobbyDirty = true;
   private nextBot = 1;
-  private botTeam = new BotTeam();
 
   constructor(
     readonly code: string,
@@ -88,7 +87,7 @@ export class ServerRoom {
 
   send(id: string, msg: ServerMessage): void {
     const m = this.members.get(id);
-    if (m?.bot) m.bot.onMessage(msg);
+    if (m?.bot) m.bot.onMessage(msg, this.game?.now ?? 0);
     else sendWs(m?.ws ?? null, msg);
   }
 
@@ -288,18 +287,16 @@ export class ServerRoom {
       },
       (id, msg) => this.send(id, msg),
     );
+    for (const m of players) m.bot?.begin(m.id, this.game.settings, players.length);
     // Bots act once per simulation tick, so they send exactly one input per tick like a real client.
     const game = this.game;
     game.beforeTick = () => {
       for (const m of this.members.values()) {
-        const p = m.bot && game.byId.get(m.id);
-        if (p) m.bot!.tick(game, p, game.now, this.botTeam);
+        m.bot?.tick(game.now, (msg) => game.handle(m.id, msg, game.now));
       }
     };
     // Anyone disconnected at start is left out of the match.
     for (const m of this.members.values()) if (!m.connected) this.removeMember(m.id);
-    this.botTeam = new BotTeam();
-    for (const m of this.members.values()) m.bot?.reset();
     this.lobbyDirty = true;
     return true;
   }

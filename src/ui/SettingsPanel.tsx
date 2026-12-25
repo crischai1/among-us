@@ -1,6 +1,7 @@
 import { SETTINGS_SCHEMA, type GameSettings, type SettingDef } from '../../shared/settings';
 import { send } from '../net/session';
 import { useSession } from '../store/session';
+import { VolumeRow } from './Sound';
 
 function fmt(def: SettingDef, v: unknown): string {
   if (def.type === 'bool') return v ? 'On' : 'Off';
@@ -69,6 +70,7 @@ export function SettingsOverlay({ onClose }: { onClose: () => void }) {
           ✕
         </button>
         <h2 className="outline-text">Game Settings</h2>
+        <VolumeRow />
         <SettingsPanel settings={room.settings} editable={room.hostId === selfId && !room.inGame} />
       </div>
     </div>

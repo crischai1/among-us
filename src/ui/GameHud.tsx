@@ -11,6 +11,7 @@ import { jitter, world } from '../world/world';
 import { TASK_THEME } from '../tasks/theme';
 import { Chat, useOnOpenChat } from './Chat';
 import { Cutscenes } from './cutscenes/Cutscenes';
+import { MuteButton } from './Sound';
 import { MeetingScreen } from './MeetingScreen';
 
 /** Re-render periodically so countdowns tick. */
@@ -156,6 +157,7 @@ function TopRight({ dead }: { dead: boolean }) {
       <button className="hud-btn small-round" title="Settings" onClick={() => openOverlay({ kind: 'settings' })}>
         ⚙
       </button>
+      <MuteButton />
       <ConnectionBadge />
       {room?.dev && <span className="dev-tag">DEV{dead ? ' · ghost' : ''}</span>}
       <button

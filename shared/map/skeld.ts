@@ -100,7 +100,7 @@ export const SKELD: MapDef = {
     { id: 'v-reactor-bottom', room: 'reactor', x: 70, y: 1055, links: ['v-le'] },
     { id: 'v-le', room: 'lowerEngine', x: 555, y: 1345, links: ['v-reactor-bottom'] },
     { id: 'v-medbay', room: 'medbay', x: 945, y: 570, links: ['v-security', 'v-elec'] },
-    { id: 'v-security', room: 'security', x: 800, y: 1020, links: ['v-medbay', 'v-elec'] },
+    { id: 'v-security', room: 'security', x: 765, y: 1025, links: ['v-medbay', 'v-elec'] },
     { id: 'v-elec', room: 'electrical', x: 1045, y: 1035, links: ['v-medbay', 'v-security'] },
     { id: 'v-cafe', room: 'cafeteria', x: 2050, y: 130, links: ['v-admin', 'v-hall'] },
     { id: 'v-admin', room: 'admin', x: 2200, y: 1180, links: ['v-cafe', 'v-hall'] },

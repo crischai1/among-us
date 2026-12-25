@@ -6,7 +6,7 @@ import { world } from '../world/world';
 import { drawBody, drawCrewmate, drawKillOutline, drawNameTag } from './crewmate';
 import { drawFloors, drawWalls } from './mapLayer';
 import type { Light, Paint } from './fog';
-import { drawCameras, drawDecals, drawDecon, drawDoors, drawProps, drawSensors, drawVents } from './props';
+import { drawCameras, drawDecals, drawDecon, drawDoors, drawProps, drawSensors, drawSills, drawVents, drawWallStations } from './props';
 
 export interface Look {
   name: string;
@@ -47,6 +47,7 @@ interface Drawable {
 export function drawSceneFloor(ctx: CanvasRenderingContext2D, map: CompiledMap, t: number, ventHighlight: string | null): void {
   drawFloors(ctx, map);
   drawDecals(ctx, map);
+  drawSills(ctx, map);
   drawSensors(ctx, map, t);
   drawDecon(ctx, map, world.closedDoors, t);
   drawVents(ctx, map, ventHighlight);
@@ -121,6 +122,7 @@ export function drawSceneEntities(ctx: CanvasRenderingContext2D, o: SceneOpts): 
 /** Walls, doors and cameras: drawn above the fog. */
 export function drawSceneTop(ctx: CanvasRenderingContext2D, o: { map: CompiledMap; t: number; closedDoors: readonly string[]; camsInUse: boolean }): void {
   drawWalls(ctx, o.map);
+  drawWallStations(ctx, o.map, o.t);
   drawDoors(ctx, o.map, o.closedDoors);
   drawCameras(ctx, o.map, o.camsInUse, o.t);
 }

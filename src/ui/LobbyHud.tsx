@@ -6,6 +6,7 @@ import { leaveRoom, send } from '../net/session';
 import { useGame } from '../store/game';
 import { useSession } from '../store/session';
 import { isTouchDevice } from '../input/touch';
+import { MuteButton } from './Sound';
 import { Chat, useOnOpenChat } from './Chat';
 
 export function LobbyHud() {
@@ -66,11 +67,14 @@ export function LobbyHud() {
           )}
           {(isHost || room.members.some((m) => m.bot)) && (
             <div className="beta-note">
-              <span className="beta-tag">BETA</span> Bots are experimental: they may get stuck or play oddly.
+              <span className="beta-tag">BETA</span> Bots chat, lie and vote, but may misread what you type.
             </div>
           )}
         </div>
-        <button className="btn small danger leave" onClick={leaveRoom}>
+        <span className="leave">
+          <MuteButton />
+        </span>
+        <button className="btn small danger" onClick={leaveRoom}>
           Leave
         </button>
       </div>

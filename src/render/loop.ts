@@ -12,12 +12,13 @@ import { useGame } from '../store/game';
 import { useSession } from '../store/session';
 import { computeNearby, sameNearby } from '../world/nearby';
 import { easeAmp, jitter, moveCtx, updateEnts, WALK_RATE, world } from '../world/world';
+import { updateFootsteps } from '../audio/director';
 import { drawDebug, debugEnabled, debugState } from './debug';
 import { drawFog, makeLight, type Light } from './fog';
 import { drawHighlight, drawStationMarks, type StationMarks } from './props';
 import { TASK_THEME } from '../tasks/theme';
 import { drawSceneEntities, drawSceneFloor, drawSceneTop, drawTags, type Look } from './scene';
-import { wallsPath } from './mapLayer';
+import { clipToWalls } from './mapLayer';
 import { drawRockGround, drawSky } from './sky';
 
 // The running loop keeps references to render functions, so hot-swapping any
@@ -124,6 +125,7 @@ export function startLoop(canvas: HTMLCanvasElement): () => void {
     s.moving = movedPx > 0.1;
     if (s.moving) s.walk += ((movedPx * dt) / TICK_MS) * WALK_RATE;
     s.amp = easeAmp(s.amp, s.moving, dt);
+    updateFootsteps();
 
     // Size
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -213,7 +215,7 @@ export function startLoop(canvas: HTMLCanvasElement): () => void {
       const oy = H / 2 - camera.y * k;
       const poly = polyCache.poly.map((p) => ({ x: p.x * k + ox + (sx - s.x) * k, y: p.y * k + oy + (sy - s.y) * k }));
       drawFog(ctx, poly, sx * k + ox, (sy - 10) * k + oy, radius * k);
-      light = makeLight(poly, sx * k + ox, (sy - 10) * k + oy, radius * k, k, ox, oy, W, H, wallsPath(map));
+      light = makeLight(poly, sx * k + ox, (sy - 10) * k + oy, radius * k, k, ox, oy, W, H, (c) => clipToWalls(c, map));
     }
 
     drawSceneTop(ctx, { map, t, closedDoors: world.closedDoors, camsInUse: !!pub?.camsInUse });
@@ -223,7 +225,7 @@ export function startLoop(canvas: HTMLCanvasElement): () => void {
       g.addColorStop(0, 'rgba(4,6,10,0)');
       g.addColorStop(1, 'rgba(4,6,10,0.72)');
       ctx.save();
-      ctx.clip(wallsPath(map));
+      clipToWalls(ctx, map);
       ctx.fillStyle = g;
       ctx.fillRect(camera.x - W / k, camera.y - H / k, (2 * W) / k, (2 * H) / k);
       ctx.restore();
