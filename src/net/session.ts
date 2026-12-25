@@ -3,6 +3,7 @@ import { ROLES, type Role } from '../../shared/types';
 import { notify, useGame } from '../store/game';
 import { useSession } from '../store/session';
 import { applySnap, setWorldMap, world } from '../world/world';
+import { onGameEvent } from '../audio/director';
 import { addClockSample } from './clock';
 import { conn } from './connection';
 
@@ -191,6 +192,7 @@ function onMessage(msg: ServerMessage): void {
 
 function onEvent(ev: import('../../shared/types').GameEvent): void {
   const game = useGame.getState();
+  onGameEvent(ev);
   switch (ev.k) {
     case 'chat':
       game.set({ chat: [...game.chat.slice(-99), ev], unread: game.unread + 1 });

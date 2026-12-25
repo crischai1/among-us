@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { colorOf } from '../../../shared/colors';
+import { sfx } from '../../audio/sfx';
 import { isImpostorRole, ROLE_LABEL, type Role } from '../../../shared/types';
 import { useGame } from '../../store/game';
 import { useSession } from '../../store/session';
@@ -37,6 +38,10 @@ function RoleReveal() {
     const t = setTimeout(() => setStage(1), 1400);
     return () => clearTimeout(t);
   }, []);
+  const impRole = !!priv && isImpostorRole(priv.role);
+  useEffect(() => {
+    if (stage === 1) (impRole ? sfx.roleImpostor : sfx.roleCrew)();
+  }, [stage, impRole]);
   if (!priv || !pub) return null;
   const imp = isImpostorRole(priv.role);
   const team = imp ? pub.players.filter((p) => priv.team.includes(p.id)) : pub.players;
@@ -130,6 +135,9 @@ function Ejection() {
     const id = setInterval(() => setTyped(Math.max(0, Math.floor((performance.now() - start) / 55))), 50);
     return () => clearInterval(id);
   }, [ej]);
+  useEffect(() => {
+    if (ej && typed > 0 && typed <= ej.text.length) sfx.typing();
+  }, [ej, typed]);
   if (!ej) return null;
   return (
     <div className="cutscene ejection">
