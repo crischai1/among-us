@@ -251,7 +251,7 @@ export const POLUS: MapDef = {
     S('temperature', 'lab', 93.8, 25.8),
     S('temperature', 'outside', 93.3, 55.3),
     S('node', 'outside', 93.8, 45, { id: 'node:n1' }),
-    S('node', 'outside', 68, 28, { id: 'node:n2' }),
+    S('node', 'outside', 66.8, 28.6, { id: 'node:n2' }),
     S('node', 'outside', 44, 41, { id: 'node:n3' }),
     S('node', 'outside', 24.5, 56, { id: 'node:n4' }),
     S('node', 'outside', 21.5, 81.2, { id: 'node:n5' }),

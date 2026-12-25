@@ -65,8 +65,8 @@ const grow = (c: HTMLCanvasElement | null, w: number, h: number): HTMLCanvasElem
 
 /**
  * Build a light from the same polygon and radius as the fog (device pixels),
- * with `k`, (ox, oy) mapping world to device pixels, and `walls` the wall
- * tops and faces in world units.
+ * with `k`, (ox, oy) mapping world to device pixels, and `clipWalls`
+ * clipping to the wall tops and faces in world units.
  *
  * Sprites are cut along the shadow's exact shape, except where they overlap
  * a wall: there the floor under their feet decides, so someone pressed
@@ -74,7 +74,7 @@ const grow = (c: HTMLCanvasElement | null, w: number, h: number): HTMLCanvasElem
  * opaque, shaded like the floor they stand on, and end where the light does.
  */
 export function makeLight(
-  poly: Vec[], cx: number, cy: number, radius: number, k: number, ox: number, oy: number, W: number, H: number, walls: Path2D,
+  poly: Vec[], cx: number, cy: number, radius: number, k: number, ox: number, oy: number, W: number, H: number, clipWalls: (ctx: CanvasRenderingContext2D) => void,
 ): Light {
   occ ??= document.createElement('canvas');
   if (occ.width !== W || occ.height !== H) {
@@ -115,7 +115,7 @@ export function makeLight(
       const row = clampInt(Math.round((y - 4) * k + oy), 0, H - 1);
       m.save();
       m.setTransform(k, 0, 0, k, ox - dx0, oy - dy0);
-      m.clip(walls);
+      clipWalls(m);
       m.setTransform(1, 0, 0, 1, 0, 0);
       m.imageSmoothingEnabled = false;
       m.drawImage(lit, sx0, row, sx1 - sx0, 1, sx0 - dx0, 0, sx1 - sx0, h);
