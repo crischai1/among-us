@@ -110,9 +110,8 @@ describe('bots in a room', () => {
 
 describe('bot chat', () => {
   const ctx: ChatContext = {
-    name: 'Pip', impostor: false, teammates: [], purpose: 'open', reporter: true, caller: 'Pip', kind: 'report',
-    victim: 'Nova', bodyRoom: 'Electrical', myRoom: 'Electrical', myTask: 'Fix Wiring', sawKill: null, sawVent: null,
-    nearBody: ['Rex'], withVictim: [], lastSeen: [], suspect: 'Rex', accuser: null, alive: ['Pip', 'Rex', 'Juno'], chat: [],
+    name: 'Pip', impostor: false, teammates: [], draft: 'found Nova in Electrical, Rex was right there',
+    facts: ['found Nova in Electrical'], alive: ['Pip', 'Rex', 'Juno'], chat: [],
   };
 
   afterEach(() => {
@@ -120,20 +119,20 @@ describe('bot chat', () => {
     vi.unstubAllEnvs();
   });
 
-  it('uses canned lines without a key', async () => {
+  it('says the built-in line without a key', async () => {
     vi.stubEnv('BOT_LLM_KEY', '');
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
-    const line = await botLine(ctx, Math.random);
-    expect(line).toContain('Electrical');
+    const line = await botLine(ctx);
+    expect(line).toBe(ctx.draft);
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('falls back to canned lines when the API fails', async () => {
+  it('falls back to the built-in line when the API fails', async () => {
     vi.stubEnv('BOT_LLM_KEY', 'test-key');
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')));
-    const line = await botLine(ctx, Math.random);
-    expect(line.length).toBeGreaterThan(0);
+    const line = await botLine(ctx);
+    expect(line).toBe(ctx.draft);
   });
 
   it('asks the configured free-tier endpoint and cleans the reply', async () => {

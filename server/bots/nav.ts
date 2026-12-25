@@ -1,6 +1,8 @@
 import { PLAYER_RADIUS } from '../../shared/constants';
 import { pointInRect, segDist, type Seg, type Vec } from '../../shared/geom';
-import { CELL, type CompiledMap } from '../../shared/map/compile';
+import { stationDistance } from '../../shared/map/build';
+import type { RoomDef, StationDef } from '../../shared/map/types';
+import { CELL, roomLabel, type CompiledMap } from '../../shared/map/compile';
 
 /** Clearance is measured up to this far from a cell centre. */
 const MAX_CLEAR = 48;
@@ -19,16 +21,36 @@ export interface Goal {
   y: number;
   range: number;
   dist: (x: number, y: number) => number;
+  /** Set when (x, y) never moves: names the point, so its walking distances can guide the search. */
+  fixed?: string;
+  /** How far past `range` of (x, y) it can still count as there (stations that are wider than a point). */
+  slack?: number;
 }
 
-export const pointGoal = (key: string, x: number, y: number, range: number): Goal => ({
-  key, x, y, range, dist: (px, py) => Math.hypot(px - x, py - y),
+export const pointGoal = (key: string, x: number, y: number, range: number, fixed?: string): Goal => ({
+  key, x, y, range, fixed, dist: (px, py) => Math.hypot(px - x, py - y),
 });
 
 const DIRS: [number, number, number][] = [
   [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
   [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2],
 ];
+
+/** Distance for cells a walker can't get to. */
+const FAR = 65535;
+
+/** The floor with some doors shut. */
+export interface Shut {
+  cells: Set<number>;
+  /** Free cells with the ones by shut doors taken out. */
+  open: Uint8Array;
+  part: Uint16Array;
+}
+
+interface Stand extends Vec {
+  /** Room to be in, or null if anywhere in range will do. */
+  room: string | null;
+}
 
 /** Min-heap of cell indices keyed by f-score. */
 class Heap {
@@ -131,8 +153,44 @@ export class Nav {
     return { x: (i % this.cols) * CELL + CELL / 2, y: Math.floor(i / this.cols) * CELL + CELL / 2 };
   }
 
-  /** Cells next to closed doors, which paths must avoid. */
-  doorBlock(doors: readonly Seg[]): Set<number> {
+  /** Cells next to closed doors, which paths must avoid, and which parts of the map they cut off. */
+  shut(ids: readonly string[], doors: readonly Seg[]): Shut {
+    const key = ids.join();
+    const known = this.shutCache.get(key);
+    if (known) return known;
+    if (this.shutCache.size > 5) this.shutCache.clear();
+    const cells = this.doorCells(doors);
+    const open = this.free.slice();
+    for (const i of cells) open[i] = 0;
+    const s = { cells, open, part: this.parts(open) };
+    this.shutCache.set(key, s);
+    return s;
+  }
+  private shutCache = new Map<string, Shut>();
+
+  /** Number every connected stretch of floor. */
+  private parts(open: Uint8Array): Uint16Array {
+    const part = new Uint16Array(this.cols * this.rows);
+    const around = [1, -1, this.cols, -this.cols];
+    let n = 0;
+    for (let s = 0; s < part.length; s++) {
+      if (part[s] || !open[s]) continue;
+      part[s] = ++n;
+      const stack = [s];
+      while (stack.length) {
+        const i = stack.pop()!;
+        for (const o of around) {
+          const j = i + o;
+          if (part[j] || !open[j]) continue;
+          part[j] = n;
+          stack.push(j);
+        }
+      }
+    }
+    return part;
+  }
+
+  private doorCells(doors: readonly Seg[]): Set<number> {
     const out = new Set<number>();
     const pad = PLAYER_RADIUS + CELL;
     for (const s of doors) {
@@ -214,7 +272,9 @@ export class Nav {
    * a margin, so arriving at the centre is safely in range). Returns the cell
    * centres to walk through, or null if unreachable.
    */
-  findPath(sx: number, sy: number, goal: Goal, blocked?: Set<number>): Vec[] | null {
+  findPath(sx: number, sy: number, goal: Goal, shut?: Shut): Vec[] | null {
+    const blocked = shut?.cells;
+    const open = shut?.open ?? this.free;
     const start = this.nearestFree(sx, sy, blocked);
     if (start < 0) return null;
     const margin = Math.min(goal.range * 0.5, CELL);
@@ -222,9 +282,18 @@ export class Nav {
       const p = this.center(i);
       return goal.dist(p.x, p.y) <= goal.range - margin;
     };
+    const field = goal.fixed ? this.field(goal.fixed, goal.x, goal.y) : null;
+    if (field) {
+      const way = this.descend(start, field, isGoal, blocked);
+      if (way !== undefined) return way;
+      const to = this.nearestFree(goal.x, goal.y);
+      if (shut && to >= 0 && shut.part[to] && shut.part[to] !== shut.part[start]) return null;
+    }
     const h = (i: number) => {
+      // Knowing what each cell really costs keeps the search on course around walls.
+      if (field && field[i] < FAR) return Math.max(0, (field[i] * 0.98) / CELL - (goal.range * 1.5) / CELL);
       const p = this.center(i);
-      return Math.max(0, goal.dist(p.x, p.y) - goal.range) / CELL;
+      return Math.max(0, Math.hypot(p.x - goal.x, p.y - goal.y) - goal.range - (goal.slack ?? 0)) / CELL;
     };
     const id = ++this.stamp;
     if (id >= 0xfffffff0) {
@@ -254,9 +323,9 @@ export class Nav {
         const r = cr + dr;
         if (c < 0 || r < 0 || c >= this.cols || r >= this.rows) continue;
         const nb = r * this.cols + c;
-        if (!this.ok(nb, blocked) || this.closed[nb] === this.stamp) continue;
+        if (!open[nb] || this.closed[nb] === this.stamp) continue;
         // No cutting corners.
-        if (dc && dr && (!this.ok(cr * this.cols + c, blocked) || !this.ok(r * this.cols + cc, blocked))) continue;
+        if (dc && dr && (!open[cr * this.cols + c] || !open[r * this.cols + cc])) continue;
         const g = this.g[cur] + cost * this.cost[nb];
         if (this.seen[nb] === this.stamp && g >= this.g[nb]) continue;
         this.seen[nb] = this.stamp;
@@ -271,6 +340,142 @@ export class Nav {
     for (let i = end; i >= 0; i = this.from[i]) cells.push(i);
     cells.reverse();
     return cells.map((i) => this.center(i));
+  }
+
+  private fields = new Map<string, Uint16Array>();
+
+  /**
+   * What the walk to a fixed point costs from every cell (doors ignored): its
+   * length, plus a bit for squeezing along walls. Worked out once per map.
+   */
+  private field(key: string, x: number, y: number): Uint16Array {
+    const known = this.fields.get(key);
+    if (known) return known;
+    const n = this.cols * this.rows;
+    const cost = new Uint16Array(n).fill(FAR);
+    this.fields.set(key, cost);
+    const start = this.nearestFree(x, y);
+    if (start < 0) return cost;
+    // Dial's algorithm: a bucket per cost, in a ring as long as the priciest step.
+    const steps = DIRS.map(([dc, dr, c]) => ({ dc, dr, o: dr * this.cols + dc, w: c * CELL }));
+    const ring = Math.ceil(CELL * Math.SQRT2 * (1 + (COMFORT - MIN_CLEAR) / 5)) + 2;
+    const buckets: number[][] = Array.from({ length: ring }, () => []);
+    cost[start] = 0;
+    buckets[0].push(start);
+    let left = 1;
+    for (let d = 0; left > 0 && d < FAR - ring; d++) {
+      const b = buckets[d % ring];
+      left -= b.length;
+      for (const i of b) {
+        if (cost[i] !== d) continue;
+        for (const { dc, dr, o, w } of steps) {
+          const j = i + o;
+          if (!this.free[j]) continue;
+          const c = d + Math.round(w * this.cost[i]);
+          if (cost[j] <= c) continue;
+          if (dc && dr && (!this.free[i + dc] || !this.free[i + dr * this.cols])) continue;
+          cost[j] = c;
+          buckets[c % ring].push(j);
+          left++;
+        }
+      }
+      b.length = 0;
+    }
+    return cost;
+  }
+
+  /** Walk downhill through a field. Null if there's no way, undefined if a shut door is in it or it ends too early. */
+  private descend(start: number, field: Uint16Array, done: (i: number) => boolean, blocked?: Set<number>): Vec[] | null | undefined {
+    if (field[start] === FAR) return null;
+    const out: Vec[] = [];
+    for (let i = start; ; ) {
+      if (blocked?.has(i)) return undefined;
+      out.push(this.center(i));
+      if (done(i)) return out;
+      let next = i;
+      let best = Infinity;
+      const c = i % this.cols;
+      for (const [dc, dr, w] of DIRS) {
+        const j = i + dr * this.cols + dc;
+        if (c + dc < 0 || c + dc >= this.cols || !this.free[j] || field[j] >= field[i]) continue;
+        if (dc && dr && (!this.free[i + dc] || !this.free[i + dr * this.cols])) continue;
+        const v = field[j] + w * CELL * this.cost[j];
+        if (v < best) [best, next] = [v, j];
+      }
+      if (next === i) return undefined;
+      i = next;
+    }
+  }
+
+  /**
+   * Where to stand to use a station: on its own side of the wall. (The server
+   * only checks the distance, so the next room can be in range as well.)
+   */
+  stand(st: StationDef, range: number): Stand {
+    let s = this.stands.get(st.id);
+    if (s) return s;
+    let best = -1;
+    let bestD = range - CELL / 2;
+    const R = Math.ceil((range + Math.max(st.area?.w ?? 0, st.area?.h ?? 0)) / CELL);
+    const c0 = Math.floor(st.x / CELL);
+    const r0 = Math.floor(st.y / CELL);
+    for (let r = Math.max(0, r0 - R); r <= Math.min(this.rows - 1, r0 + R); r++) {
+      for (let c = Math.max(0, c0 - R); c <= Math.min(this.cols - 1, c0 + R); c++) {
+        const i = r * this.cols + c;
+        if (!this.free[i]) continue;
+        const p = this.center(i);
+        const d = stationDistance(st, p.x, p.y);
+        if (d < bestD && this.map.roomAt(p.x, p.y) === st.room) [best, bestD] = [i, d];
+      }
+    }
+    s = best >= 0 ? { ...this.center(best), room: st.room } : { x: st.x, y: st.y, room: null };
+    this.stands.set(st.id, s);
+    return s;
+  }
+  private stands = new Map<string, Stand>();
+
+  /** Distance to a station, or Infinity from behind a wall. */
+  reach(st: StationDef, x: number, y: number, range: number): number {
+    const { room } = this.stand(st, range);
+    const at = room && this.map.roomAt(x, y);
+    return at && at !== room ? Infinity : stationDistance(st, x, y);
+  }
+
+  /** The middle of a room, where patrols head. */
+  middle(room: RoomDef): Vec {
+    const c = roomLabel(room);
+    return this.center(this.nearestFree(c.x, c.y, undefined, 40));
+  }
+
+  /**
+   * Work out the distances to one more place bots walk to, at most one per
+   * tick, so they're ready before anyone sets off instead of all being needed
+   * at once.
+   */
+  warmUp(tick: number, range: number): void {
+    if (tick === this.warmedAt) return;
+    this.warmedAt = tick;
+    this.cold ??= [
+      ...this.map.def.stations.map((st) => () => this.warm(`st:${st.id}`, this.stand(st, range))),
+      ...(this.map.def.button ? [() => this.warm('button', this.map.def.button!)] : []),
+      ...this.map.def.vents.map((v) => () => this.warm(`vent:${v.id}`, v)),
+      ...this.map.def.rooms.filter((r) => !r.outdoor).map((r) => () => this.warm(`mid:${r.id}`, this.middle(r))),
+    ];
+    this.cold.shift()?.();
+  }
+  private warm(key: string, at: Vec): void {
+    this.field(key, at.x, at.y);
+  }
+  private cold: (() => void)[] | null = null;
+  private warmedAt = -1;
+
+  /** About how far someone at (x, y) has to walk to a fixed point. `key` names the point. */
+  walkDist(x: number, y: number, key: string, px: number, py: number): number {
+    const f = this.field(key, px, py);
+    const d = f[this.cellOf(x, y)];
+    if (d < FAR) return d;
+    const i = this.nearestFree(x, y);
+    return i >= 0 ? f[i] : FAR;
   }
 }
 

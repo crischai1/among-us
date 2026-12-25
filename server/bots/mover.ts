@@ -1,6 +1,5 @@
-import type { Vec } from '../../shared/geom';
-import type { Game } from '../game/Game';
-import type { SPlayer } from '../game/types';
+import type { Seg, Vec } from '../../shared/geom';
+import type { CompiledMap } from '../../shared/map';
 import { navFor, type Goal } from './nav';
 
 const REPATH_MS = 4000;
@@ -22,6 +21,18 @@ export function toInput(vx: number, vy: number): [number, number] {
   return [dx, dy];
 }
 
+/** The part of the world a walker needs to know about. */
+export interface Terrain {
+  map: CompiledMap;
+  closedDoors: readonly string[];
+  doorSegs: readonly Seg[];
+}
+
+export interface Walker extends Vec {
+  /** Ghosts go straight through walls. */
+  ghost: boolean;
+}
+
 function angleBetween(ax: number, ay: number, bx: number, by: number): number {
   const d = Math.hypot(ax, ay) * Math.hypot(bx, by);
   return d < 1e-9 ? Math.PI : Math.acos(Math.max(-1, Math.min(1, (ax * bx + ay * by) / d)));
@@ -38,6 +49,8 @@ export class Mover {
   /** Index of the path segment we're on (path[seg] -> path[seg + 1]). */
   private seg = 0;
   private plannedAt = 0;
+  /** Walked the whole path; heading straight for the goal now. */
+  private offPath = false;
   private doorsKey = '';
   private progressAt = 0;
   private progressPos: Vec = { x: 0, y: 0 };
@@ -67,15 +80,14 @@ export class Mover {
   }
 
   /** One tick of movement toward `goal`. Returns the input, or null once in range (or hopeless). */
-  step(g: Game, p: SPlayer, goal: Goal, now: number): [number, number] | null {
+  step(g: Terrain, p: Walker, goal: Goal, now: number): [number, number] | null {
     if (goal.dist(p.x, p.y) <= goal.range) {
       this.path = null;
       this.goal = goal;
       this.held = [0, 0];
       return null;
     }
-    // Ghosts go straight through walls.
-    if (!p.alive || p.noclip) {
+    if (p.ghost) {
       this.goal = goal;
       return this.steer(goal.x - p.x, goal.y - p.y);
     }
@@ -85,8 +97,10 @@ export class Mover {
       this.stuckCount = 0;
       this.resetProgress(p, now);
     }
-    const doorsKey = g.doors.size ? [...g.doors.keys()].sort().join(',') : '';
-    if (doorsKey !== this.doorsKey) this.doorCells = g.doors.size ? navFor(g.map).doorBlock(g.closedDoorSegs()) : undefined;
+    // No way there: don't search the whole map again every tick.
+    else if (this.unreachable && now - this.plannedAt < 1500) return null;
+    const doorsKey = g.closedDoors.join(',');
+    if (doorsKey !== this.doorsKey) this.doorCells = g.closedDoors.length ? navFor(g.map).shut(g.closedDoors, g.doorSegs).cells : undefined;
     if (newGoal || !this.path || doorsKey !== this.doorsKey || now - this.plannedAt > REPATH_MS) {
       this.goal = goal;
       this.plan(g, p, now, doorsKey);
@@ -96,7 +110,7 @@ export class Mover {
     // Wedged: walk to the roomiest spot nearby, then carry on.
     if (this.unstick) {
       const u = this.unstick;
-      if (now < u.until && Math.hypot(u.x - p.x, u.y - p.y) > 4) return toInput(u.x - p.x, u.y - p.y);
+      if (now < u.until && Math.hypot(u.x - p.x, u.y - p.y) > 6) return toInput(u.x - p.x, u.y - p.y);
       this.unstick = null;
       this.path = null;
       this.plan(g, p, now, doorsKey);
@@ -123,8 +137,15 @@ export class Mover {
 
     const tgt = this.pursuit(g, p);
     const end = this.path[this.path.length - 1];
-    // At the end of the path but not quite in range: step straight at the goal.
-    const inp = tgt === end && Math.hypot(end.x - p.x, end.y - p.y) < 6 ? toInput(goal.x - p.x, goal.y - p.y) : this.steer(tgt.x - p.x, tgt.y - p.y);
+    if (tgt === end && Math.hypot(end.x - p.x, end.y - p.y) < 8) this.offPath = true;
+    // At the end of the path but not in range yet (it moved, or it's just a step further):
+    // carry on straight at it, and find a new way if that takes a while.
+    if (this.offPath && now - this.plannedAt > 400) {
+      this.goal = goal;
+      this.plan(g, p, now, doorsKey);
+      if (!this.path) return null;
+    }
+    const inp = this.offPath ? this.steer(goal.x - p.x, goal.y - p.y) : this.steer(tgt.x - p.x, tgt.y - p.y);
     if (this.atShutDoor(g, p, inp)) {
       // Wait for it to open (decontamination) or for someone to open it, rather than shoving into it.
       this.resetProgress(p, now);
@@ -135,7 +156,7 @@ export class Mover {
   }
 
   /** About to walk into a closed door. */
-  private atShutDoor(g: Game, p: SPlayer, [dx, dy]: [number, number]): boolean {
+  private atShutDoor(g: Terrain, p: Walker, [dx, dy]: [number, number]): boolean {
     if (!this.doorCells?.size || (!dx && !dy)) return false;
     const nav = navFor(g.map);
     if (this.doorCells.has(nav.cellOf(p.x, p.y))) return false;
@@ -144,7 +165,7 @@ export class Mover {
   }
 
   /** The point to aim at: as far along the path as we can walk to in a straight line. */
-  private pursuit(g: Game, p: SPlayer): Vec {
+  private pursuit(g: Terrain, p: Walker): Vec {
     const path = this.path!;
     const last = path.length - 1;
     if (last === 0) return path[0];
@@ -204,23 +225,24 @@ export class Mover {
     return this.held;
   }
 
-  private resetProgress(p: SPlayer, now: number): void {
+  private resetProgress(p: Walker, now: number): void {
     this.progressAt = now;
     this.progressPos = { x: p.x, y: p.y };
   }
 
-  private plan(g: Game, p: SPlayer, now: number, doorsKey: string): void {
+  private plan(g: Terrain, p: Walker, now: number, doorsKey: string): void {
     const nav = navFor(g.map);
     this.plannedAt = now;
+    this.offPath = false;
     this.doorsKey = doorsKey;
     this.seg = 0;
     const goal = this.goal!;
-    const blocked = g.doors.size ? nav.doorBlock(g.closedDoorSegs()) : undefined;
-    this.blocked = blocked;
-    this.doorCells = blocked;
-    this.path = nav.findPath(p.x, p.y, goal, blocked);
+    const shut = g.closedDoors.length ? nav.shut(g.closedDoors, g.doorSegs) : undefined;
+    this.blocked = shut?.cells;
+    this.doorCells = shut?.cells;
+    this.path = nav.findPath(p.x, p.y, goal, shut);
     // No way around a shut door: walk up to it and wait (or open it, on Polus).
-    if (!this.path && blocked) {
+    if (!this.path && shut) {
       this.path = nav.findPath(p.x, p.y, goal);
       this.blocked = undefined;
     }

@@ -1,839 +1,559 @@
-import { COLORS } from '../../shared/colors';
-import { BUTTON_RANGE, DOOR_USE_RANGE, KILL_RANGES, REPORT_RANGE, USE_RANGE } from '../../shared/constants';
+import { BUTTON_RANGE, DOOR_USE_RANGE, REPORT_RANGE, USE_RANGE } from '../../shared/constants';
 import { dist, segDist } from '../../shared/geom';
 import { roomLabel } from '../../shared/map';
 import { stationDistance } from '../../shared/map/build';
 import type { StationDef } from '../../shared/map/types';
 import type { ClientMessage, ServerMessage } from '../../shared/protocol';
 import { makeRng, pick, type Rng } from '../../shared/rng';
-import { TASK_DEFS, taskName, taskReady } from '../../shared/rules/tasks';
-import { hasLineOfSight } from '../../shared/sim/visibility';
-import type { Phase, SabotageKind } from '../../shared/types';
-import type { Game } from '../game/Game';
-import type { SPlayer } from '../game/types';
-import { botLine, llmConfig, templateLine, type ChatContext } from './chat';
+import type { GameSettings } from '../../shared/settings';
+import { TASK_DEFS, taskReady } from '../../shared/rules/tasks';
+import type { Phase, SabotageState, TaskView } from '../../shared/types';
+import { ImpostorPlay } from './impostor';
+import { MeetingMind } from './meeting';
+import { Memory, type Proof } from './memory';
 import { Mover } from './mover';
 import { pointGoal, type Goal } from './nav';
+import { makePersona, type Persona } from './persona';
+import { VentTrip } from './vents';
+import { BotWorld, type SeenBody } from './world';
 
-export const BOT_NAMES = [
-  'Pip', 'Nova', 'Bolt', 'Echo', 'Juno', 'Rex', 'Mochi', 'Ziggy', 'Luna', 'Taco',
-  'Pixel', 'Nugget', 'Sprout', 'Biscuit', 'Wally', 'Pebble', 'Comet', 'Waffle',
-];
+export { BOT_NAMES } from './persona';
 
-/** Shared by a room's bots so they split multi-station fixes instead of all running to one. */
-export class BotTeam {
-  /** stationId -> bot id heading there. */
-  readonly claims = new Map<string, string>();
-  private sabKey = -1;
-
-  sync(g: Game): void {
-    const key = g.sabotage?.startedAt ?? -1;
-    if (key !== this.sabKey) {
-      this.sabKey = key;
-      this.claims.clear();
-    }
-  }
-}
+export type Send = (msg: ClientMessage) => void;
 
 type Work =
-  | { kind: 'task'; stationId: string; doneAt: number }
-  | { kind: 'fake'; stationId: string; until: number }
-  | { kind: 'fix'; stationId: string; nextAt: number; sent: boolean };
+  | { kind: 'task'; stationId: string; openedAt: number; doneAt: number }
+  | { kind: 'fix'; stationId: string; openedAt: number; nextAt: number; sent: boolean };
 
-interface MeetingMemory {
-  kind: 'emergency' | 'report';
-  reporter: boolean;
-  caller: string | null;
-  victim: string | null;
-  bodyRoom: string | null;
-  myRoom: string | null;
-  planned: boolean;
-  linesLeft: number;
-  nextLineAt: number;
-  spoke: number;
-  pending: boolean;
-  accuser: string | null;
-  accuserId: string | null;
-  defendAt: number;
-  defended: boolean;
-  voteAt: number;
-  accusations: Map<string, number>;
-  chat: { name: string; text: string }[];
-  unread: { fromId: string; name: string; text: string }[];
-  lastSentAt: number;
-}
-
-const SUS_WORDS = /\b(sus|vote|voting|impostor|imposter|kill|killed|vent|vented|it'?s|faking|fake|lying|liar)\b/;
-const CLEAR_WORDS = /\b(clear|clean|safe|trust|with|not)\b/;
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** How long to wait for the server to open a panel before giving up on it. */
+const OPEN_TIMEOUT = 600;
 
 /**
- * Drives one bot. It plays through the same messages a browser sends, so the
- * server validates everything it does, and only uses what that player could
- * see (vision radius and line of sight), apart from knowing its own panels.
+ * Drives one bot. It gets the messages a browser would get and answers with the
+ * messages a browser would send, so the server checks everything it does and it
+ * only ever knows what a person in its seat would (see BotWorld).
  */
 export class BotBrain {
-  private rng: Rng;
-  private mover: Mover;
+  readonly rng: Rng;
+  readonly me: Persona;
+  w: BotWorld | null = null;
+  mem = new Memory();
+  mover: Mover;
+  send: Send = () => {};
   private seq = 0;
-  private outbox: string[] = [];
-
-  // Per game
-  private lastPhase: Phase | null = null;
-  private waitUntil = 0;
+  private impostor!: ImpostorPlay;
+  private mind: MeetingMind | null = null;
+  private phase: Phase | null = null;
+  private busyUntil = 0;
+  private lastLook = 0;
   private work: Work | null = null;
+  /** Station of the task we're heading for. */
   private target: string | null = null;
-  private skip = new Set<string>();
-  private fakeDone = new Set<string>();
-  private wander: Goal | null = null;
-  private lastObs = 0;
-  private visible = new Set<string>();
-  /** name -> where and when we last saw them. */
-  private seen = new Map<string, { room: string; at: number }>();
-  /** player id -> (id of someone seen near them -> when). */
-  private together = new Map<string, Map<string, number>>();
-  private withVictim: string[] = [];
-  private risk: { id: string; until: number; ok: boolean } | null = null;
-  private ventNoted = new Set<string>();
-  private sus = new Map<string, number>();
-  private knownBodies = new Set<number>();
-  private myKills = new Set<string>();
-  private reportBody: number | null = null;
-  private reportAt = 0;
-  private reportRoom: string | null = null;
-  private killTarget: string | null = null;
-  private killAt = 0;
-  private chaseUntil = 0;
-  private chaseRestUntil = 0;
-  private escapeVent: string | null = null;
-  private ventHops = 0;
-  private ventNextAt = 0;
-  private nextSabAt = 0;
-  private fixDecision = new Map<number, boolean>();
-  private lastRoom: string | null = null;
-  private lastTask: string | null = null;
-  private sawKill: ChatContext['sawKill'] = null;
-  private sawVent: ChatContext['sawVent'] = null;
-  private nearBody: string[] = [];
-  private mtg: MeetingMemory | null = null;
-  private mtgKey = 0;
+  private targetRange = USE_RANGE;
+  private skip = new Map<string, number>();
+  /** Last thing we were doing, for meetings. */
+  lastTask: { name: string; room: string } | null = null;
+  private report: { body: SeenBody; at: number } | null = null;
+  private reportedFrom: string | null = null;
+  private response: { key: number; joinAt: number; station: string | null; pickedAt: number } | null = null;
+  private idle: { goal: Goal; until: number; follow: string | null; console: 'cams' | null; stoodSince: number } | null = null;
+  /** No tagging along until then. */
+  private aloneUntil = 0;
+  private trip: VentTrip | null = null;
+  private tripRolledFor: string | null = null;
+  private nextVitals = 0;
+  private vitalsOpenAt = 0;
+  private fleeUntil = 0;
+  private impostorsLeft = 1;
+  private learned = false;
 
   constructor(seed: number) {
     this.rng = makeRng(seed);
+    this.me = makePersona(this.rng);
     this.mover = new Mover(this.rng);
   }
 
-  /** Forget everything from the last game. */
-  reset(): void {
-    Object.assign(this, new BotBrain(Math.floor(this.rng() * 2 ** 31)));
+  /** A new match starts: forget the last one (but stay the same character). */
+  begin(selfId: string, settings: GameSettings, players: number): void {
+    const next = new BotBrain(0);
+    const { rng, me } = this;
+    Object.assign(this, next, { rng, me, mover: new Mover(rng) });
+    this.w = new BotWorld(selfId, settings);
+    this.impostor = new ImpostorPlay(this, this.w);
+    this.impostorsLeft = Math.min(settings.impostors, players <= 6 ? 1 : players <= 8 ? 2 : 3);
   }
 
-  /** Events the game sends this bot (it has no socket). */
-  onMessage(msg: ServerMessage): void {
-    if (msg.t !== 'ev' || msg.ev.k !== 'chat' || msg.ev.channel !== 'meeting' || !this.mtg) return;
-    const { fromId, name, text } = msg.ev;
-    this.mtg.chat.push({ name, text });
-    this.mtg.unread.push({ fromId, name, text });
+  /** What the server sends this player. */
+  onMessage(msg: ServerMessage, now: number): void {
+    if (!this.w) return;
+    this.w.onMessage(msg);
+    if (msg.t !== 'ev') return;
+    if (msg.ev.k === 'vent') this.mem.puff(msg.ev.x, msg.ev.y);
+    else if (msg.ev.k === 'chat' && msg.ev.channel === 'meeting') this.mind?.hear(msg.ev.fromId, msg.ev.name, msg.ev.text, now);
   }
 
-  tick(g: Game, self: SPlayer, now: number, team: BotTeam): void {
-    if (self.removed) return;
-    if (g.phase !== this.lastPhase) {
-      this.onPhase(g, self, now);
-      this.lastPhase = g.phase;
+  tick(now: number, send: Send): void {
+    const w = this.w;
+    if (!w?.ready) return;
+    this.send = send;
+    if (w.pub!.phase !== this.phase) this.onPhase(w, now);
+    if (this.phase === 'meeting') return this.mind?.tick(now, send);
+    if (this.phase === 'reveal') w.nav.warmUp(now, USE_RANGE);
+    if (this.phase !== 'playing') return;
+    // Follow a moving target closely, but only take stock of the scene a few times a second.
+    if (now - this.lastLook >= 140) {
+      this.lastLook = now;
+      this.look(w, now);
     }
-    if (g.phase === 'meeting') return this.meetingTick(g, self, now);
-    if (g.phase !== 'playing') return;
-    team.sync(g);
-    if (now - this.lastObs >= 150) {
-      this.lastObs = now;
-      this.observe(g, self, now);
-    }
-    if (now < this.waitUntil) return;
-    this.playTick(g, self, now, team);
+    this.openDoors(w);
+    if (w.impostor) return this.impostor.tick(now);
+    if (now < this.busyUntil && !this.report) return;
+    this.crewTick(w, now);
   }
 
-  // ---- helpers ----
+  // ---- shared with the impostor half ----
 
-  private act(g: Game, self: SPlayer, msg: ClientMessage, now: number): void {
-    g.handle(self.id, msg, now);
-  }
-
-  private move(g: Game, self: SPlayer, goal: Goal, now: number): boolean {
-    const inp = this.mover.step(g, self, goal, now);
+  /** One step toward a goal. False once there (or if there's no way). */
+  go(goal: Goal, now: number): boolean {
+    const inp = this.mover.step(this.w!, this.w!.walker, goal, now);
     if (!inp) return false;
-    if (inp[0] || inp[1]) this.act(g, self, { t: 'input', seq: ++this.seq, dx: inp[0], dy: inp[1] }, now);
+    if (inp[0] || inp[1]) this.send({ t: 'input', seq: ++this.seq, dx: inp[0], dy: inp[1] });
     return true;
   }
 
-  private stationGoal(st: StationDef): Goal {
-    return { key: `st:${st.id}`, x: st.x, y: st.y, range: USE_RANGE, dist: (x, y) => stationDistance(st, x, y) };
+  wait(now: number, lo: number, hi: number): void {
+    this.busyUntil = now + (lo + this.rng() * (hi - lo)) * this.me.pace;
   }
 
-  private roomName(g: Game, x: number, y: number): string | null {
-    const id = g.map.roomAt(x, y);
-    return id ? g.map.rooms.get(id)?.name ?? id : null;
-  }
-
-  private canSee(g: Game, self: SPlayer, x: number, y: number): boolean {
-    if (!self.alive) return true;
-    return dist(self.x, self.y, x, y) <= g.visionRadius(self) && hasLineOfSight(self.x, self.y, x, y, g.map.visionGrid, g.closedDoorSegs());
-  }
-
-  /** What another player looks like right now (a shapeshifter looks like its target). */
-  private look(g: Game, q: SPlayer): SPlayer {
-    return q.shift?.as ? g.byId.get(q.shift.as) ?? q : q;
-  }
-
-  private teammate(g: Game, self: SPlayer, q: SPlayer): boolean {
-    return g.isImpostor(self) && g.isImpostor(q);
+  /** Lose track of what we were doing (attacked, teleported, meeting). */
+  dropWork(): void {
+    if (this.w?.priv?.openStation) this.send({ t: 'taskClose' });
+    this.work = null;
+    this.target = null;
+    this.idle = null;
   }
 
   // ---- phases ----
 
-  private onPhase(g: Game, self: SPlayer, now: number): void {
-    if (g.phase === 'playing') {
+  private onPhase(w: BotWorld, now: number): void {
+    const phase = w.pub!.phase;
+    this.phase = phase;
+    if (phase === 'playing') {
       this.mover.clear();
       this.work = null;
       this.target = null;
-      this.wander = null;
-      this.reportBody = null;
-      this.escapeVent = null;
-      this.killTarget = null;
-      this.waitUntil = now + 400 + this.rng() * 2200;
-      if (this.mtg) {
-        // A new round: old evidence counts for less.
-        for (const [id, v] of this.sus) this.sus.set(id, v * 0.5);
-        this.sawKill = null;
-        this.sawVent = null;
-        this.nearBody = [];
-        this.withVictim = [];
+      this.report = null;
+      this.reportedFrom = null;
+      this.idle = null;
+      this.trip = null;
+      this.response = null;
+      this.fleeUntil = 0;
+      this.nextVitals = now + 12_000 + this.rng() * 15_000;
+      if (this.mind) {
+        this.mind.close();
+        this.mind = null;
       }
-      this.mtg = null;
-      this.outbox = [];
-    } else if (g.phase === 'meeting' && g.meeting) {
-      const m = g.meeting;
-      const reporter = m.callerId === self.id;
-      this.mtg = {
-        kind: m.kind,
-        reporter,
-        caller: g.byId.get(m.callerId)?.name ?? null,
-        victim: m.bodyColor !== null ? g.players.find((p) => p.color === m.bodyColor)?.name ?? null : null,
-        bodyRoom: reporter ? this.reportRoom : null,
-        myRoom: this.roomName(g, self.x, self.y) ?? this.lastRoom,
-        planned: false,
-        linesLeft: 0,
-        nextLineAt: 0,
-        spoke: 0,
-        pending: false,
-        accuser: null,
-        accuserId: null,
-        defendAt: 0,
-        defended: false,
-        voteAt: 0,
-        accusations: new Map(),
-        chat: [],
-        unread: [],
-        lastSentAt: 0,
-      };
-      this.mtgKey++;
-      this.work = null;
-      // Whoever we last saw hanging around the victim looks bad now.
-      this.withVictim = [];
-      const victim = m.bodyColor !== null ? g.players.find((p) => p.color === m.bodyColor) : undefined;
-      if (victim && self.alive) {
-        for (const [id, at] of this.together.get(victim.id) ?? []) {
-          const q = g.byId.get(id);
-          if (!q || q === self || !q.alive || now - at > 30_000 || this.teammate(g, self, q)) continue;
-          this.withVictim.push(q.name);
-          this.sus.set(id, (this.sus.get(id) ?? 0) + 25);
-        }
+      this.mem.newRound(now);
+      this.impostor.newRound(now);
+      this.busyUntil = now + 300 + this.rng() * 1900;
+    } else if (phase === 'meeting' && w.pub!.meeting) {
+      this.mind = new MeetingMind(w, this.mem, this.me, {
+        task: this.lastTask,
+        bodyRoom: this.reportedFrom,
+        killRooms: this.impostor.killRooms,
+        impostorsLeft: this.impostorsLeft,
+        oldProofs: new Set(this.oldProofs),
+      }, this.rng, now);
+      for (const p of this.mem.proofs) this.oldProofs.add(p);
+      this.learned = false;
+    } else if (phase === 'ejection' && !this.learned) {
+      this.learned = true;
+      const id = w.pub!.ejection?.ejectedId;
+      if (id && w.settings.confirmEjects) {
+        const wasImpostor = !/ was not /.test(w.pub!.ejection!.text);
+        if (wasImpostor) this.impostorsLeft = Math.max(1, this.impostorsLeft - 1);
+        this.mind?.learn(id, wasImpostor);
       }
     }
   }
+  private oldProofs = new Set<Proof>();
 
   // ---- seeing ----
 
-  private observe(g: Game, self: SPlayer, now: number): void {
-    const here = this.roomName(g, self.x, self.y);
-    if (here) this.lastRoom = here;
-    const imp = g.isImpostor(self);
-    const vis = new Set<string>();
-    for (const q of g.players) {
-      if (q === self || q.removed || !q.alive) continue;
-      const look = this.look(g, q);
-      if (q.venting) {
-        const key = `${q.id}:${q.venting}`;
-        if (this.visible.has(q.id) && !this.ventNoted.has(key) && this.canSee(g, self, q.x, q.y)) {
-          this.ventNoted.add(key);
-          if (!this.teammate(g, self, q) && self.alive) {
-            this.sawVent = { who: look.name, room: this.roomName(g, q.x, q.y) };
-            this.sus.set(look.id, Math.max(this.sus.get(look.id) ?? 0, 60));
-          }
-        }
-        continue;
-      }
-      for (const k of this.ventNoted) if (k.startsWith(`${q.id}:`)) this.ventNoted.delete(k);
-      if (!this.canSee(g, self, q.x, q.y)) continue;
-      vis.add(q.id);
-      const room = this.roomName(g, q.x, q.y);
-      if (room) this.seen.set(look.name, { room, at: now });
-    }
-    this.visible = vis;
-    if (self.alive) {
-      const vs = [...vis].map((id) => g.byId.get(id)!);
-      for (const a of vs) {
-        for (const b of vs) {
-          if (a === b || dist(a.x, a.y, b.x, b.y) > 300) continue;
-          let m = this.together.get(a.id);
-          if (!m) this.together.set(a.id, (m = new Map()));
-          m.set(this.look(g, b).id, now);
-        }
+  private look(w: BotWorld, now: number): void {
+    const busy = !!w.priv!.openStation;
+    const found = this.mem.observe(w, now, busy ? 0.45 : 0.92, this.rng);
+    if (w.priv!.vitals && w.alive) {
+      for (const v of w.priv!.vitals) {
+        if (v.state !== 'dead' || w.player(v.id)?.dead || this.mem.dead.has(v.id)) continue;
+        this.mem.dead.add(v.id);
+        this.mem.vitals.set(v.id, now);
       }
     }
+    if (!found.length || !w.alive) return;
+    if (w.impostor) return this.impostor.onBodies(found, now);
+    if (this.report) return;
+    const body = found[0];
+    // Heads down in a task it takes a moment longer to notice.
+    this.report = { body, at: now + this.me.reaction + (busy ? 700 : 100) + this.rng() * 700 };
+  }
 
-    for (const b of g.bodies) {
-      if (this.knownBodies.has(b.id) || !this.canSee(g, self, b.x, b.y)) continue;
-      this.knownBodies.add(b.id);
-      if (this.myKills.has(b.victimId)) continue;
-      const room = this.roomName(g, b.x, b.y);
-      const victim = g.byId.get(b.victimId)?.name ?? COLORS[b.color]?.name ?? 'someone';
-      let teammateNear = false;
-      // A body that just dropped: whoever is standing on it did it.
-      if (now - b.at < 500) {
-        const killer = g.players.find((q) => q !== self && q.alive && !q.removed && dist(q.x, q.y, b.x, b.y) < 30);
-        if (killer) {
-          if (this.teammate(g, self, killer)) teammateNear = true;
-          else if (self.alive) {
-            const look = this.look(g, killer);
-            this.sawKill = { killer: look.name, victim, room };
-            this.sus.set(look.id, 100);
-          }
-        }
-      }
-      this.nearBody = [];
-      for (const q of g.players) {
-        if (q === self || q.removed || !q.alive || !vis.has(q.id) || dist(q.x, q.y, b.x, b.y) > 220) continue;
-        if (this.teammate(g, self, q)) {
-          teammateNear = true;
-          continue;
-        }
-        const look = this.look(g, q);
-        this.nearBody.push(look.name);
-        this.sus.set(look.id, (this.sus.get(look.id) ?? 0) + 15);
-      }
-      if (!self.alive || this.reportBody !== null) continue;
-      if (!imp || (!teammateNear && this.rng() < 0.35)) {
-        this.reportBody = b.id;
-        this.reportRoom = room;
-        this.reportAt = now + 300 + this.rng() * 900;
-      }
+  /** Polus: flip the switches of shut doors we come up against. */
+  private openDoors(w: BotWorld): void {
+    if (!w.map.def.manualDoors || !w.alive || w.priv!.venting) return;
+    for (const id of w.closedDoors) {
+      const d = w.map.doors.get(id);
+      if (d && !d.auto && segDist(w.x, w.y, d.seg) < DOOR_USE_RANGE) this.send({ t: 'openDoor', doorId: id });
     }
   }
 
-  // ---- playing ----
-
-  private playTick(g: Game, self: SPlayer, now: number, team: BotTeam): void {
-    const imp = g.isImpostor(self);
-
-    // Polus: open shut doors in our way.
-    if (self.alive && g.map.def.manualDoors) {
-      for (const id of g.doors.keys()) {
-        const d = g.map.doors.get(id);
-        if (d && !d.auto && segDist(self.x, self.y, d.seg) < DOOR_USE_RANGE) this.act(g, self, { t: 'openDoor', doorId: id }, now);
+  /** Walk over and report. Returns false when it's not ours to report any more. */
+  reportTick(body: SeenBody, now: number, readyAt: number): boolean {
+    const w = this.w!;
+    if (!w.snap!.bodies.some((b) => b[0] === body.id) && dist(w.x, w.y, body.x, body.y) < REPORT_RANGE) return false;
+    if (dist(w.x, w.y, body.x, body.y) <= REPORT_RANGE - 8 && w.clearSight(w.x, w.y, body.x, body.y)) {
+      if (now >= readyAt) {
+        this.reportedFrom = w.placeId(body.x, body.y);
+        this.send({ t: 'report', bodyId: body.id });
       }
+      return true;
     }
+    if (now < readyAt) return true;
+    return this.go(pointGoal(`body:${body.id}`, body.x, body.y, REPORT_RANGE - 20), now);
+  }
 
-    if (self.venting) return this.ventTick(g, self, now);
-    // Impostors keep an eye out for kills while pretending, so they handle fake work themselves.
-    if (this.work && !imp && this.workTick(g, self, now)) return;
+  // ---- crew ----
 
-    if (self.alive && this.reportBody !== null && this.reportTick(g, self, now)) return;
-
-    if (imp) return this.impostorTick(g, self, now);
-    if (self.alive && g.sabotage && this.shouldFix(g, self) && this.fixTick(g, self, now, team)) return;
-    if (self.alive && this.buttonTick(g, self, now)) return;
-    if (this.taskTick(g, self, now)) return;
-    this.wanderTick(g, self, now);
+  private crewTick(w: BotWorld, now: number): void {
+    if (this.trip) {
+      if (this.trip.tick(this, now)) return;
+      this.trip = null;
+    }
+    if (this.report && w.alive) {
+      if (now >= this.report.at && w.priv!.openStation) {
+        this.dropWork();
+        return;
+      }
+      if (now < this.report.at && w.priv!.openStation) return;
+      if (this.reportTick(this.report.body, now, this.report.at)) return;
+      this.report = null;
+    }
+    if (this.work && this.workTick(w, now)) return;
+    if (w.alive) {
+      if (this.vitalsTick(w, now)) return;
+      if (w.pub!.sabotage && this.respondTick(w, w.pub!.sabotage, now)) return;
+      if (this.buttonTick(w, now)) return;
+      if (this.fleeTick(w, now)) return;
+    }
+    if (this.taskTick(w, now)) return;
+    this.idleTick(w, now);
   }
 
   /** Keep working an open panel. Returns true while busy. */
-  private workTick(g: Game, self: SPlayer, now: number): boolean {
-    const w = this.work!;
-    if (w.kind === 'fake') {
-      if (now < w.until) return true;
-      this.fakeDone.add(w.stationId);
+  private workTick(w: BotWorld, now: number): boolean {
+    const p = this.work!;
+    const stop = () => {
       this.work = null;
       this.target = null;
       return false;
+    };
+    if (w.priv!.openStation !== p.stationId) {
+      if (now - p.openedAt < OPEN_TIMEOUT && p.openedAt === this.openedAt) return true;
+      // It never opened: leave it alone for a while. If it closed later, the step is done.
+      if (now - p.openedAt < OPEN_TIMEOUT + 400) this.skip.set(p.stationId, now + 20_000);
+      return stop();
     }
-    if (self.openStation?.id !== w.stationId) {
-      this.work = null;
-      this.target = null;
-      return false;
-    }
-    if (w.kind === 'task') {
-      if (now >= w.doneAt) {
-        this.act(g, self, { t: 'taskDone', stationId: w.stationId }, now);
-        this.work = null;
-        this.target = null;
+    this.openedAt = 0;
+    const s = w.pub!.sabotage;
+    if (p.kind === 'task') {
+      if (now >= p.doneAt) {
+        this.send({ t: 'taskDone', stationId: p.stationId });
+        stop();
+        // Look around before heading off, like a person would.
+        this.wait(now, w.alive ? 300 : 1000, w.alive ? 1700 : 4000);
       }
       return true;
     }
-    const s = g.sabotage;
-    if (!s) {
-      this.act(g, self, { t: 'taskClose' }, now);
-      this.work = null;
-      return false;
+    if (!s || !s.stations.includes(p.stationId)) {
+      this.send({ t: 'taskClose' });
+      return stop();
     }
-    if (now < w.nextAt) return true;
+    if (now < p.nextAt) return true;
     switch (s.kind) {
       case 'lights': {
         const i = s.lights?.findIndex((on) => !on) ?? -1;
-        if (i >= 0) this.act(g, self, { t: 'fix', kind: 'lights', stationId: w.stationId, data: i }, now);
-        w.nextAt = now + 250 + this.rng() * 450;
+        if (i >= 0) this.send({ t: 'fix', kind: 'lights', stationId: p.stationId, data: i });
+        p.nextAt = now + 280 + this.rng() * 500;
         return true;
       }
       case 'reactor':
-        if (!w.sent) this.act(g, self, { t: 'fix', kind: 'reactor', stationId: w.stationId, data: true }, now);
-        w.sent = true;
+        if (!p.sent) this.send({ t: 'fix', kind: 'reactor', stationId: p.stationId, data: true });
+        p.sent = true;
         return true;
       case 'o2':
       case 'comms': {
-        const data = s.kind === 'o2' ? g.o2Code : s.keypad ? g.commsCodesFor(w.stationId)[0] : 'tuned';
-        this.act(g, self, { t: 'fix', kind: s.kind, stationId: w.stationId, data }, now);
-        if (g.sabotage && self.openStation) this.act(g, self, { t: 'taskClose' }, now);
-        this.work = null;
-        this.target = null;
+        const data = s.kind === 'o2' ? w.priv!.o2Code : s.keypad ? w.priv!.commsCode?.code : 'tuned';
+        if (!data) return true;
+        this.send({ t: 'fix', kind: s.kind, stationId: p.stationId, data });
+        this.send({ t: 'taskClose' });
+        stop();
+        this.wait(now, 300, 900);
         return true;
       }
     }
   }
+  private openedAt = 0;
 
-  private reportTick(g: Game, self: SPlayer, now: number): boolean {
-    const b = g.bodies.find((x) => x.id === this.reportBody);
-    if (!b) {
-      this.reportBody = null;
-      return false;
+  /** Open a station's panel and settle in. */
+  private open(id: string, work: Work, now: number): void {
+    this.send({ t: 'taskOpen', stationId: id });
+    this.openedAt = now;
+    this.work = work;
+  }
+
+  // Sabotage
+
+  /** Join in on a sabotage when it makes sense, without the whole crew piling on. */
+  private respondTick(w: BotWorld, s: SabotageState, now: number): boolean {
+    if (this.response?.key !== s.startedAt) {
+      this.response = { key: s.startedAt, joinAt: now + this.me.reaction + this.rng() * 1500, station: null, pickedAt: 0 };
+      const needed = s.kind === 'reactor' || s.kind === 'o2' || s.keypad ? s.stations.length : 1;
+      const mine = Math.min(...s.stations.map((id) => w.toStation(w.x, w.y, id)));
+      // Whoever we saw closer to it will probably take it.
+      const closer = [...this.mem.last].filter(([id, l]) => now - l.at < 15_000 && !this.mem.dead.has(id) && Math.min(...s.stations.map((st) => w.toStation(l.x, l.y, st))) < mine - 60).length;
+      const sure = closer < needed ? 1 : closer < needed + 2 ? 0.45 : 0.12;
+      const far = mine > 1500 ? 0.75 : 1;
+      // Leave it to others at first, then go anyway if it's still broken.
+      if (this.rng() > sure * far) this.response.joinAt = now + (s.endsAt ? 9000 + this.rng() * 9000 : 13_000 + this.rng() * 14_000);
     }
-    const inRange = dist(self.x, self.y, b.x, b.y) <= REPORT_RANGE - 8 && hasLineOfSight(self.x, self.y, b.x, b.y, g.map.visionGrid, g.closedDoorSegs());
-    if (inRange) {
-      if (now >= this.reportAt) this.act(g, self, { t: 'report', bodyId: b.id }, now);
-      return true;
+    const r = this.response;
+    const each = s.kind === 'reactor' || s.kind === 'o2' || !!s.keypad;
+    const done = s.kind === 'reactor' ? s.reactorHeld : s.panelsDone;
+    const left = each ? s.stations.filter((id) => !done.includes(id)) : s.stations;
+    if (!left.length) return false;
+    const nearest = [...left].sort((a, b) => w.toStation(w.x, w.y, a) - w.toStation(w.x, w.y, b));
+    if (s.endsAt && now < r.joinAt) {
+      // Running out of time: drop everything.
+      if ((w.toStation(w.x, w.y, nearest[0]) / w.speed) * 1000 + 9000 > s.endsAt - now) r.joinAt = now;
     }
-    if (this.move(g, self, pointGoal(`body:${b.id}`, b.x, b.y, REPORT_RANGE - 20), now)) return true;
-    this.reportBody = null;
+    if (now < r.joinAt) return false;
+    if (!r.station || !left.includes(r.station) || (each && now - r.pickedAt > 2500)) {
+      r.pickedAt = now;
+      let best: string | null = null;
+      let bestCost = Infinity;
+      for (const id of left) {
+        const st = w.map.stations.get(id)!;
+        let cost = w.toStation(w.x, w.y, id) + (id === r.station ? -150 : 0);
+        // Someone is already standing there: take the other one.
+        if (each && w.visible(now).some((o) => stationDistance(st, o.x, o.y) < USE_RANGE + 15 && dist(o.x, o.y, st.x, st.y) < dist(w.x, w.y, st.x, st.y))) cost += 900;
+        if (cost < bestCost) [best, bestCost] = [id, cost];
+      }
+      r.station = best;
+    }
+    const st = w.map.stations.get(r.station!)!;
+    this.idle = null;
+    if (this.go(w.stationGoal(st), now)) return true;
+    if (w.reach(st) > USE_RANGE) return false;
+    if (w.priv!.openStation !== st.id) this.open(st.id, { kind: 'fix', stationId: st.id, openedAt: now, nextAt: now + 700 + this.rng() * 1600 * this.me.pace, sent: false }, now);
+    return true;
+  }
+
+  // Emergency button
+
+  /** Call a meeting over something solid that nobody has dealt with. */
+  private buttonTick(w: BotWorld, now: number): boolean {
+    const btn = w.map.def.button;
+    if (!btn || w.pub!.sabotage || w.priv!.emergencyLeft <= 0) return false;
+    const eta = (w.walk(w.x, w.y, 'button', btn.x, btn.y) / w.speed) * 1000;
+    if (now + eta < w.pub!.buttonReadyAt - 1500) return false;
+    const living = (id: string) => !w.player(id)?.dead && !this.mem.dead.has(id);
+    const solid = this.mem.proofs.some((p) => living(p.who) && (p.kind === 'kill' || this.mem.susOf(p.who) >= 60));
+    // Someone died on vitals a while ago and there's still no report.
+    const missing = [...this.mem.vitals.values()].some((at) => now - at > 9000);
+    // Tasks done and a strong hunch: worth talking about.
+    const hunch = !w.priv!.tasks.some((t) => !t.done) && !w.priv!.commsDown && this.jitter('hunch') < 0.3 + this.me.trigger * 0.5 && w.others().some((p) => living(p.id) && this.mem.susOf(p.id) >= 26);
+    if (!solid && !missing && !hunch) return false;
+    if (this.go(pointGoal('button', btn.x, btn.y, BUTTON_RANGE, 'button'), now)) return true;
+    if (dist(w.x, w.y, btn.x, btn.y) > BUTTON_RANGE) return false;
+    this.send({ t: 'emergency' });
+    return now < w.pub!.buttonReadyAt + 2000;
+  }
+
+  // Scientist
+
+  private vitalsTick(w: BotWorld, now: number): boolean {
+    const b = w.priv!.battery;
+    if (!b) return false;
+    if (b.open) {
+      if (now - this.vitalsOpenAt > 1400) {
+        this.send({ t: 'portableVitals', open: false });
+        this.nextVitals = now + 14_000 + this.rng() * 14_000;
+      }
+      return now - this.vitalsOpenAt < 1700;
+    }
+    if (now < this.nextVitals || now < b.readyAt || b.leftMs <= 0) return false;
+    this.vitalsOpenAt = now;
+    this.nextVitals = now + 8000;
+    this.send({ t: 'portableVitals', open: true });
+    return true;
+  }
+
+  // Staying alive
+
+  /** Alone with someone we really don't trust: head back to where people are. */
+  private fleeTick(w: BotWorld, now: number): boolean {
+    if (now >= this.fleeUntil) {
+      const seen = w.visible(now);
+      const threat = seen.length === 1 && this.mem.susOf(seen[0].id) >= 38 && dist(seen[0].x, seen[0].y, w.x, w.y) < 260;
+      if (!threat) return false;
+      this.fleeUntil = now + 4500;
+      this.target = null;
+      this.idle = null;
+    }
+    const safe = w.map.def.button ?? w.map.def.spawn;
+    if (this.go(pointGoal('safe', safe.x, safe.y, 130, 'button'), now)) return true;
+    this.fleeUntil = 0;
     return false;
   }
 
-  /** Seen something damning (a vent) and nobody's found a body: call a meeting. */
-  private buttonTick(g: Game, self: SPlayer, now: number): boolean {
-    const btn = g.map.def.button;
-    if (!btn || g.sabotage || self.emergencyUsed >= g.settings.emergencyMeetings || now < g.buttonReadyAt) return false;
-    const sure = g.players.some((q) => q !== self && q.alive && !q.removed && (this.sus.get(q.id) ?? 0) >= 60);
-    if (!sure) return false;
-    if (this.move(g, self, pointGoal('button', btn.x, btn.y, BUTTON_RANGE - 15), now)) return true;
-    if (dist(self.x, self.y, btn.x, btn.y) > BUTTON_RANGE) return false;
-    this.act(g, self, { t: 'emergency' }, now);
-    return true;
+  /** People have died and there aren't many of us left. */
+  private danger(w: BotWorld): number {
+    const total = w.pub!.players.length;
+    const alive = w.others().length + 1;
+    return Math.max(0, Math.min(1, ((total - alive) / total) * 1.6)) * this.me.social;
   }
 
-  private shouldFix(g: Game, self: SPlayer): boolean {
-    const s = g.sabotage!;
-    let d = this.fixDecision.get(s.startedAt);
-    if (d === undefined) {
-      const near = s.stations.some((id) => {
-        const st = g.map.stations.get(id);
-        return st && dist(self.x, self.y, st.x, st.y) < 500;
-      });
-      d = s.kind === 'reactor' || s.kind === 'o2' || near || this.rng() < 0.55;
-      this.fixDecision.set(s.startedAt, d);
-    }
-    return d;
-  }
+  // Tasks
 
-  private fixTick(g: Game, self: SPlayer, now: number, team: BotTeam): boolean {
-    const s = g.sabotage!;
-    const everyStation = s.kind === 'reactor' || s.kind === 'o2' || (s.kind === 'comms' && !!s.keypad);
-    let ids = s.stations;
-    if (everyStation) {
-      const done = s.kind === 'reactor' ? s.reactorHeld : s.panelsDone;
-      ids = ids.filter((id) => !done.includes(id));
-      const mine = ids.filter((id) => team.claims.get(id) === self.id);
-      const free = ids.filter((id) => !team.claims.has(id));
-      ids = mine.length ? mine : free.length ? free : ids;
-    }
-    const stations = ids.map((id) => g.map.stations.get(id)!).filter(Boolean);
-    if (!stations.length) return false;
-    const st = stations.reduce((a, b) => (dist(self.x, self.y, a.x, a.y) <= dist(self.x, self.y, b.x, b.y) ? a : b));
-    if (everyStation) {
-      for (const [id, who] of team.claims) if (who === self.id && id !== st.id) team.claims.delete(id);
-      team.claims.set(st.id, self.id);
-    }
-    const goal = this.stationGoal(st);
-    if (this.move(g, self, goal, now)) return true;
-    if (goal.dist(self.x, self.y) > goal.range) return false;
-    this.act(g, self, { t: 'taskOpen', stationId: st.id }, now);
-    if (self.openStation?.id === st.id) this.work = { kind: 'fix', stationId: st.id, nextAt: now + 700 + this.rng() * 1500, sent: false };
-    return true;
-  }
-
-  private taskTick(g: Game, self: SPlayer, now: number): boolean {
-    const todo = self.tasks.filter((t) => !t.done && taskReady(t, now) && !this.skip.has(t.stations[t.step]));
-    if (!todo.length) return false;
-    let t = todo.find((x) => x.stations[x.step] === this.target);
-    if (!t) {
-      t = todo.reduce((a, b) => {
-        const sa = g.map.stations.get(a.stations[a.step])!;
-        const sb = g.map.stations.get(b.stations[b.step])!;
-        return dist(self.x, self.y, sa.x, sa.y) <= dist(self.x, self.y, sb.x, sb.y) ? a : b;
-      });
-    }
-    const id = t.stations[t.step];
-    const st = g.map.stations.get(id);
-    if (!st) {
-      this.skip.add(id);
-      return true;
-    }
-    this.target = id;
-    this.lastTask = taskName(t);
-    const goal = this.stationGoal(st);
-    if (this.move(g, self, goal, now)) return true;
-    if (goal.dist(self.x, self.y) > goal.range) {
-      if (this.mover.unreachable) this.skip.add(id);
-      return true;
-    }
-    this.act(g, self, { t: 'taskOpen', stationId: id }, now);
-    if (self.openStation?.id === id) {
-      const min = TASK_DEFS[t.type].minMs[t.step] ?? 0;
-      this.work = { kind: 'task', stationId: id, doneAt: now + min + 400 + this.rng() * 1600 };
-    } else {
-      this.skip.add(id);
-    }
-    return true;
-  }
-
-  private wanderTick(g: Game, self: SPlayer, now: number): void {
-    if (!this.wander || this.mover.unreachable) {
-      const room = pick(this.rng, g.map.def.rooms.filter((r) => !r.outdoor));
-      const c = roomLabel(room);
-      this.wander = pointGoal(`wander:${room.id}:${now}`, c.x, c.y, 70);
-    }
-    if (this.move(g, self, this.wander, now)) return;
-    this.wander = null;
-    this.waitUntil = now + 1000 + this.rng() * 4000;
-  }
-
-  // ---- impostor ----
-
-  private impostorTick(g: Game, self: SPlayer, now: number): void {
-    this.maybeSabotage(g, self, now);
-    if (self.alive) {
-      if (now >= self.killReadyAt) {
-        const victim = this.killCandidate(g, self, now);
-        if (victim) {
-          if (this.killTarget !== victim.id) {
-            this.killTarget = victim.id;
-            this.killAt = now + 150 + this.rng() * 500;
-          }
-          if (now >= this.killAt) {
-            this.act(g, self, { t: 'kill', target: victim.eid }, now);
-            if (!victim.alive) this.afterKill(g, self, victim);
-          }
-          return;
+  /** The next task: a short walk now that also leaves a short walk to the one after. */
+  private chooseTask(w: BotWorld, todo: TaskView[], now: number): TaskView {
+    const danger = this.danger(w);
+    const cost = (t: TaskView): number => {
+      const st = w.map.stations.get(t.stationId)!;
+      let c = w.toStation(w.x, w.y, t.stationId) * (0.9 + this.jitter(t.id) * 0.35);
+      const rest = todo.filter((o) => o !== t && o.stationId !== t.stationId);
+      if (rest.length) c += 0.5 * Math.min(...rest.map((o) => w.toStation(st.x, st.y, o.stationId)));
+      if (danger > 0.2) {
+        // Go where we last saw company, and not where we saw someone we don't trust.
+        let friends = 0;
+        for (const [id, l] of this.mem.last) {
+          if (now - l.at > 20_000 || dist(l.x, l.y, st.x, st.y) > 450) continue;
+          if (this.mem.susOf(id) > 30) c += 500;
+          else friends++;
         }
-        this.killTarget = null;
-        const prey = now >= this.chaseRestUntil ? this.prey(g, self) : null;
-        if (prey) {
-          if (!this.chaseUntil) this.chaseUntil = now + 9000;
-          if (now < this.chaseUntil) {
-            this.work = null;
-            const key = `chase:${prey.id}:${Math.round(prey.x / 60)}:${Math.round(prey.y / 60)}`;
-            if (this.move(g, self, pointGoal(key, prey.x, prey.y, KILL_RANGES[g.settings.killDistance] * 0.5), now)) return;
-          } else {
-            this.chaseUntil = 0;
-            this.chaseRestUntil = now + 6000;
-          }
-        } else {
-          this.chaseUntil = 0;
-        }
+        if (friends) c -= 500 * danger;
       }
-      if (this.escapeVent && this.escapeTick(g, self, now)) return;
-    }
-    this.fakeTaskTick(g, self, now);
-  }
-
-  /** A crewmate we can kill right now with nobody else watching (or, now and then, just one). */
-  private killCandidate(g: Game, self: SPlayer, now: number): SPlayer | null {
-    const range = KILL_RANGES[g.settings.killDistance] - 10;
-    const segs = g.closedDoorSegs();
-    for (const q of g.players) {
-      if (q === self || q.removed || !q.alive || q.venting || g.isImpostor(q)) continue;
-      if (dist(self.x, self.y, q.x, q.y) > range) continue;
-      if (!hasLineOfSight(self.x, self.y, q.x, q.y, g.map.visionGrid, segs)) continue;
-      const w = this.witnesses(g, self, q, self.x, self.y);
-      if (w === 0) return q;
-      if (w === 1) {
-        if (!this.risk || this.risk.id !== q.id || now > this.risk.until) this.risk = { id: q.id, until: now + 5000, ok: this.rng() < 0.15 };
-        if (this.risk.ok) return q;
-      }
-    }
-    return null;
-  }
-
-  /** Living crewmates other than `except` who could see (x, y). */
-  private witnesses(g: Game, self: SPlayer, except: SPlayer, x: number, y: number): number {
-    const segs = g.closedDoorSegs();
-    let n = 0;
-    for (const w of g.players) {
-      if (w === self || w === except || w.removed || !w.alive || w.venting || g.isImpostor(w)) continue;
-      if (dist(w.x, w.y, x, y) <= g.visionRadius(w) && hasLineOfSight(w.x, w.y, x, y, g.map.visionGrid, segs)) n++;
-    }
-    return n;
-  }
-
-  /** A crewmate we can see who is on their own. */
-  private prey(g: Game, self: SPlayer): SPlayer | null {
-    let best: SPlayer | null = null;
-    let bestD = 450;
-    for (const q of g.players) {
-      if (q === self || q.removed || !q.alive || q.venting || g.isImpostor(q) || !this.visible.has(q.id)) continue;
-      const d = dist(self.x, self.y, q.x, q.y);
-      if (d < bestD && this.witnesses(g, self, q, q.x, q.y) === 0) {
-        best = q;
-        bestD = d;
-      }
-    }
-    return best;
-  }
-
-  private afterKill(g: Game, self: SPlayer, victim: SPlayer): void {
-    this.myKills.add(victim.id);
-    this.killTarget = null;
-    this.chaseUntil = 0;
-    this.work = null;
-    this.target = null;
-    this.mover.clear();
-    const vents = [...g.map.vents.values()].filter((v) => dist(self.x, self.y, v.x, v.y) < 260);
-    if (vents.length && this.rng() < 0.5) {
-      const v = vents.reduce((a, b) => (dist(self.x, self.y, a.x, a.y) <= dist(self.x, self.y, b.x, b.y) ? a : b));
-      this.escapeVent = v.id;
-      this.ventHops = 1 + Math.floor(this.rng() * 2);
-    } else {
-      // Walk off to some far-away pretend task.
-      const far = self.tasks.map((t) => t.stations[t.step]).filter((id) => {
-        const st = g.map.stations.get(id);
-        return st && dist(self.x, self.y, st.x, st.y) > 500;
-      });
-      if (far.length) this.target = pick(this.rng, far);
-    }
-  }
-
-  private escapeTick(g: Game, self: SPlayer, now: number): boolean {
-    const v = g.map.vents.get(this.escapeVent!);
-    if (!v) {
-      this.escapeVent = null;
-      return false;
-    }
-    if (this.move(g, self, pointGoal(`vent:${v.id}`, v.x, v.y, USE_RANGE - 5), now)) return true;
-    this.act(g, self, { t: 'vent', action: 'enter', ventId: v.id }, now);
-    this.escapeVent = null;
-    this.ventNextAt = now + 500 + this.rng() * 700;
-    return !!self.venting;
-  }
-
-  private ventTick(g: Game, self: SPlayer, now: number): void {
-    if (now < this.ventNextAt) return;
-    const cur = g.map.vents.get(self.venting!);
-    if (this.ventHops > 0 && cur?.links.length) {
-      this.act(g, self, { t: 'vent', action: 'move', ventId: pick(this.rng, cur.links) }, now);
-      this.ventHops--;
-      this.ventNextAt = now + 600 + this.rng() * 800;
-      return;
-    }
-    // Wait for the coast to be clear before popping out.
-    if (this.witnesses(g, self, self, self.x, self.y) > 0 && this.rng() < 0.85) {
-      this.ventNextAt = now + 400;
-      return;
-    }
-    this.act(g, self, { t: 'vent', action: 'exit' }, now);
-    this.mover.clear();
-  }
-
-  private maybeSabotage(g: Game, self: SPlayer, now: number): void {
-    if (g.sabotage || now < g.sabotageReadyAt) return;
-    if (this.nextSabAt < g.sabotageReadyAt) this.nextSabAt = Math.max(now, g.sabotageReadyAt) + 3000 + this.rng() * 35_000;
-    if (now < this.nextSabAt) return;
-    this.nextSabAt = 0;
-    const doorRooms = [...new Set(g.map.def.doors.filter((d) => !d.auto).map((d) => d.room))].filter((r) => now >= (g.doorReadyAt.get(r) ?? 0));
-    if (doorRooms.length && this.rng() < 0.25) {
-      this.act(g, self, { t: 'sabotage', kind: 'doors', room: pick(this.rng, doorRooms) }, now);
-      return;
-    }
-    const weights: Record<SabotageKind, number> = { lights: 3, comms: 2, reactor: 1.5, o2: 1.5 };
-    const kinds = [...g.map.sabotages.keys()];
-    if (!kinds.length) return;
-    let r = this.rng() * kinds.reduce((s, k) => s + weights[k], 0);
-    let kind = kinds[0];
-    for (const k of kinds) {
-      r -= weights[k];
-      if (r <= 0) {
-        kind = k;
-        break;
-      }
-    }
-    this.act(g, self, { t: 'sabotage', kind }, now);
-  }
-
-  /** Walk between our fake tasks and stand at each for a believable time. */
-  private fakeTaskTick(g: Game, self: SPlayer, now: number): void {
-    if (this.work?.kind === 'fake') {
-      if (now < this.work.until) return;
-      this.fakeDone.add(this.work.stationId);
-      this.work = null;
-      this.target = null;
-    }
-    let ids = self.tasks.map((t) => t.stations[0]).filter((id) => g.map.stations.has(id) && !this.fakeDone.has(id) && !this.skip.has(id));
-    if (!ids.length) {
-      this.fakeDone.clear();
-      ids = self.tasks.map((t) => t.stations[0]).filter((id) => g.map.stations.has(id) && !this.skip.has(id));
-    }
-    if (!ids.length) return this.wanderTick(g, self, now);
-    if (!this.target || !g.map.stations.has(this.target)) this.target = pick(this.rng, ids);
-    const st = g.map.stations.get(this.target)!;
-    const t = self.tasks.find((x) => x.stations.includes(st.id));
-    if (t) this.lastTask = taskName(t);
-    const goal = this.stationGoal(st);
-    if (this.move(g, self, goal, now)) return;
-    if (goal.dist(self.x, self.y) > goal.range) {
-      if (this.mover.unreachable) this.skip.add(st.id);
-      this.target = null;
-      return;
-    }
-    this.work = { kind: 'fake', stationId: st.id, until: now + 1500 + this.rng() * 5000 };
-  }
-
-  // ---- meetings ----
-
-  private meetingTick(g: Game, self: SPlayer, now: number): void {
-    const m = g.meeting;
-    const mm = this.mtg;
-    if (!m || !mm) return;
-    for (const line of mm.unread.splice(0)) this.readChat(g, self, line, now);
-
-    if (this.outbox.length && now - mm.lastSentAt >= 1300) {
-      this.act(g, self, { t: 'chat', text: this.outbox.shift()! }, now);
-      mm.lastSentAt = now;
-    }
-    if (!self.alive) return;
-
-    if (m.stage === 'discussion' || m.stage === 'voting') {
-      if (!mm.planned) {
-        mm.planned = true;
-        const important = mm.reporter || !!this.sawKill || !!this.sawVent;
-        mm.linesLeft = important ? 2 : this.rng() < 0.15 ? 0 : this.rng() < 0.7 ? 1 : 2;
-        mm.nextLineAt = now + (important ? 600 + this.rng() * 1500 : 1500 + this.rng() * 6000);
-      }
-      if (mm.linesLeft > 0 && now >= mm.nextLineAt && !mm.pending) {
-        this.say(g, self, mm.spoke === 0 ? 'open' : 'followup', now);
-        mm.linesLeft--;
-        mm.nextLineAt = now + 4000 + this.rng() * 8000;
-      }
-      if (mm.accuser && !mm.defended && now >= mm.defendAt && !mm.pending) {
-        mm.defended = true;
-        this.say(g, self, 'defend', now);
-      }
-    }
-
-    if (m.stage === 'voting' && self.vote === null) {
-      if (!mm.voteAt) mm.voteAt = now + 2000 + this.rng() * Math.min(18_000, g.settings.votingTime * 400);
-      if (now >= mm.voteAt) this.act(g, self, { t: 'vote', target: this.voteTarget(g, self) }, now);
-    }
-  }
-
-  private readChat(g: Game, self: SPlayer, line: { fromId: string; name: string; text: string }, now: number): void {
-    if (line.fromId === self.id) return;
-    const lower = line.text.toLowerCase();
-    if (!SUS_WORDS.test(lower)) return;
-    const clearing = CLEAR_WORDS.test(lower);
-    for (const q of g.players) {
-      if (q.removed || !q.alive || q.id === line.fromId) continue;
-      const names = [q.name, COLORS[q.color]?.name ?? ''].filter(Boolean).map((n) => n.toLowerCase());
-      if (!names.some((n) => new RegExp(`\\b${escapeRe(n)}\\b`).test(lower))) continue;
-      if (clearing && !/\b(sus|vote|impostor|imposter|killed|vented)\b/.test(lower)) continue;
-      const mm = this.mtg!;
-      mm.accusations.set(q.id, (mm.accusations.get(q.id) ?? 0) + 1);
-      if (q === self && !mm.accuser) {
-        mm.accuser = line.name;
-        mm.accuserId = line.fromId;
-        mm.defendAt = now + 1200 + this.rng() * 2500;
-      }
-    }
-  }
-
-  private voteTarget(g: Game, self: SPlayer): string {
-    const mm = this.mtg!;
-    const others = g.players.filter((q) => q !== self && !q.removed && q.alive);
-    const acc = (q: SPlayer) => mm.accusations.get(q.id) ?? 0;
-    if (g.isImpostor(self)) {
-      const crew = others.filter((q) => !g.isImpostor(q));
-      const top = crew.reduce<SPlayer | null>((a, b) => (!a || acc(b) > acc(a) ? b : a), null);
-      if (top && (acc(top) >= 2 || (acc(top) >= 1 && this.rng() < 0.5))) return top.id;
-      const accuser = mm.accuserId ? g.byId.get(mm.accuserId) : undefined;
-      if (accuser && accuser.alive && !g.isImpostor(accuser) && this.rng() < 0.35) return accuser.id;
-      return 'skip';
-    }
-    const score = (q: SPlayer) => (this.sus.get(q.id) ?? 0) + acc(q) * 12;
-    const top = others.reduce<SPlayer | null>((a, b) => (!a || score(b) > score(a) ? b : a), null);
-    if (!top) return 'skip';
-    const s = score(top);
-    return s >= 25 || (s >= 12 && this.rng() < 0.3) ? top.id : 'skip';
-  }
-
-  private say(g: Game, self: SPlayer, purpose: ChatContext['purpose'], now: number): void {
-    const mm = this.mtg!;
-    mm.spoke++;
-    const vote = this.voteTarget(g, self);
-    const imp = g.isImpostor(self);
-    const alive = g.players.filter((q) => !q.removed && q.alive);
-    const ctx: ChatContext = {
-      name: self.name,
-      impostor: imp,
-      teammates: imp ? alive.filter((q) => q !== self && g.isImpostor(q)).map((q) => q.name) : [],
-      purpose,
-      reporter: mm.reporter,
-      caller: mm.caller,
-      kind: mm.kind,
-      victim: mm.victim,
-      bodyRoom: mm.bodyRoom,
-      myRoom: mm.myRoom,
-      myTask: this.lastTask,
-      sawKill: this.sawKill,
-      sawVent: this.sawVent,
-      nearBody: this.nearBody,
-      withVictim: this.withVictim,
-      lastSeen: [...this.seen]
-        .filter(([name, s]) => name !== self.name && now - s.at < 60_000)
-        .sort((a, b) => b[1].at - a[1].at)
-        .slice(0, 4)
-        .map(([name, s]) => ({ name, room: s.room })),
-      suspect: vote === 'skip' ? null : g.byId.get(vote)?.name ?? null,
-      accuser: mm.accuser,
-      alive: alive.map((q) => q.name),
-      chat: mm.chat,
+      return c;
     };
-    if (!llmConfig()) {
-      this.outbox.push(templateLine(ctx, this.rng));
+    return todo.map((t) => ({ t, c: cost(t) })).reduce((a, b) => (b.c < a.c ? b : a)).t;
+  }
+  /** Same number every time for the same thing this game, so choices don't flip-flop. */
+  private jitter(key: string): number {
+    let v = this.jitters.get(key);
+    if (v === undefined) this.jitters.set(key, (v = this.rng()));
+    return v;
+  }
+  private jitters = new Map<string, number>();
+
+  private taskTick(w: BotWorld, now: number): boolean {
+    const todo = w.priv!.tasks.filter((t) => !t.done && taskReady(t, now) && (this.skip.get(t.stationId) ?? 0) < now && w.map.stations.has(t.stationId));
+    if (!todo.length) return false;
+    let t = todo.find((x) => x.stationId === this.target);
+    if (!t) {
+      t = this.chooseTask(w, todo, now);
+      this.target = t.stationId;
+      this.targetRange = USE_RANGE - this.rng() * 24;
+      this.idle = null;
+    }
+    const st = w.map.stations.get(t.stationId)!;
+    this.lastTask = { name: t.name, room: st.room };
+    if (this.engineerShortcut(w, st, now)) return true;
+    if (this.go(w.stationGoal(st, this.targetRange), now)) return true;
+    if (w.reach(st) > USE_RANGE) {
+      if (this.targetRange < USE_RANGE) this.targetRange = USE_RANGE;
+      else if (this.mover.unreachable) this.skip.set(st.id, now + 30_000);
+      return true;
+    }
+    const min = TASK_DEFS[t.type].minMs[t.step] ?? 0;
+    // On top of the fastest possible: people read the panel, fumble and look up.
+    const extra = w.alive ? 1800 + this.rng() * 4200 : 3000 + this.rng() * 5000;
+    this.open(st.id, { kind: 'task', stationId: st.id, openedAt: now, doneAt: now + min + extra * this.me.pace }, now);
+    return true;
+  }
+
+  /** Engineers: take the vents when it saves a real walk. */
+  private engineerShortcut(w: BotWorld, st: StationDef, now: number): boolean {
+    if (w.priv!.role !== 'engineer' || !w.alive || this.tripRolledFor === st.id || now < w.priv!.ventReadyAt) return false;
+    this.tripRolledFor = st.id;
+    const direct = w.toStation(w.x, w.y, st.id);
+    if (direct < 700) return false;
+    this.trip = VentTrip.shortcut(w, st, direct * 0.65);
+    return !!this.trip;
+  }
+
+  // Nothing left to do
+
+  private idleTick(w: BotWorld, now: number): void {
+    let i = this.idle;
+    if (w.priv!.console && (!i || now >= i.until || i.console !== w.priv!.console)) {
+      this.send({ t: 'console', kind: w.priv!.console, open: false });
+      this.idle = null;
       return;
     }
-    const key = this.mtgKey;
-    mm.pending = true;
-    botLine(ctx, this.rng)
-      .then((line) => {
-        if (this.mtgKey === key && this.mtg) this.outbox.push(line);
-      })
-      .finally(() => {
-        if (this.mtg === mm) mm.pending = false;
-      });
+    if (!i || now >= i.until) {
+      this.idle = i = this.pickIdle(w, now);
+      this.mover.clear();
+    }
+    if (i.follow) {
+      const l = this.mem.last.get(i.follow);
+      if (!l || now - l.at > 4000 || this.mem.susOf(i.follow) > 25) {
+        this.idle = null;
+        return;
+      }
+      // Tag along without breathing down their neck.
+      i.goal = pointGoal(`follow:${i.follow}:${Math.round(l.x / 70)}:${Math.round(l.y / 70)}`, l.x, l.y, 105);
+    }
+    if (this.go(i.goal, now)) {
+      i.stoodSince = now;
+      return;
+    }
+    if (i.follow && now - i.stoodSince > 4500) {
+      // They aren't going anywhere (maybe they're following us): do something else.
+      this.idle = null;
+      this.aloneUntil = now + 15_000;
+      return;
+    }
+    if (i.console) {
+      if (!w.priv!.console) this.send({ t: 'console', kind: i.console, open: true });
+      return;
+    }
+    if (!i.follow) {
+      // Hang around for a bit, then move on.
+      this.idle = null;
+      this.wait(now, 900, 4200);
+    }
+  }
+
+  private pickIdle(w: BotWorld, now: number): NonNullable<BotBrain['idle']> {
+    if (w.alive) {
+      const cams = w.map.def.stations.find((s) => s.kind === 'cams');
+      if (cams && !w.priv!.commsDown && this.rng() < this.me.watcher * 0.45) {
+        const away = w.toStation(w.x, w.y, cams.id) / w.speed;
+        return { goal: w.stationGoal(cams), until: now + away * 1000 + 9000 + this.rng() * 9000, follow: null, console: 'cams', stoodSince: now };
+      }
+      const pals = w.visible(now).filter((s) => this.mem.susOf(s.id) <= 12);
+      if (pals.length && now >= this.aloneUntil && this.rng() < 0.25 + this.danger(w) * 0.7) {
+        const pal = pals.sort((a, b) => this.mem.susOf(a.id) - this.mem.susOf(b.id))[0];
+        return { goal: pointGoal('follow', pal.x, pal.y, 105), until: now + 9000 + this.rng() * 14_000, follow: pal.id, console: null, stoodSince: now };
+      }
+    }
+    const rooms = w.map.def.rooms.filter((r) => !r.outdoor);
+    // Rounds tend to go through places nearby.
+    const near = [pick(this.rng, rooms), pick(this.rng, rooms), pick(this.rng, rooms)]
+      .map((r) => ({ r, c: roomLabel(r) }))
+      .sort((a, b) => dist(w.x, w.y, a.c.x, a.c.y) - dist(w.x, w.y, b.c.x, b.c.y));
+    const { r } = near[this.rng() < 0.6 ? 0 : 1];
+    const at = w.nav.middle(r);
+    return { goal: pointGoal(`patrol:${r.id}:${Math.floor(now)}`, at.x, at.y, 70, `mid:${r.id}`), until: now + 40_000, follow: null, console: null, stoodSince: now };
   }
 }
