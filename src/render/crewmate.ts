@@ -1,5 +1,7 @@
 import type { PlayerColor } from '../../shared/colors';
 import { hatOf } from '../../shared/cosmetics';
+import * as art from '../../shared/crewArt';
+import type { CrewPart, CrewTones, LegPose } from '../../shared/crewArt';
 
 export interface CrewOpts {
   facing?: 1 | -1;
@@ -16,69 +18,118 @@ export interface CrewOpts {
   hat?: number;
 }
 
-const VISOR = '#93c9e0';
-const VISOR_SHADE = '#4e7a93';
-const OUTLINE = '#0b0b10';
+const { OUTLINE, CUT } = art;
+const HAT_LINE = 2.4;
 
-function bodyPath(ctx: CanvasRenderingContext2D, bottom = -8): void {
-  ctx.beginPath();
-  ctx.moveTo(-11, bottom);
-  ctx.lineTo(-11, -25);
-  ctx.bezierCurveTo(-11, -41, 13, -41, 13, -25);
-  ctx.lineTo(13, bottom);
-  ctx.closePath();
+const paths = new Map<string, Path2D>();
+function pathOf(d: string): Path2D {
+  let path = paths.get(d);
+  if (!path) paths.set(d, (path = new Path2D(d)));
+  return path;
 }
 
-function leg(ctx: CanvasRenderingContext2D, x: number, lift: number, fill: string, swing = 0): void {
-  // Pivot at the hip so the leg swings rather than slides.
+function fill(ctx: CanvasRenderingContext2D, d: string, style: string): void {
+  ctx.fillStyle = style;
+  ctx.fill(pathOf(d));
+}
+
+function outline(ctx: CanvasRenderingContext2D, d: string | Path2D, silhouette?: string): void {
+  ctx.lineWidth = art.BODY_LINE;
+  ctx.strokeStyle = silhouette ?? OUTLINE;
+  ctx.stroke(typeof d === 'string' ? pathOf(d) : d);
+}
+
+/** Fill a shape and its shading; with a silhouette, just the shape. */
+function shaded(ctx: CanvasRenderingContext2D, d: string, base: string, parts: readonly CrewPart[], tones: CrewTones, silhouette?: string): void {
+  fill(ctx, d, silhouette ?? base);
+  if (!silhouette) for (const p of parts) fill(ctx, p.d, tones[p.fill]);
+}
+
+/** The near leg, filled and shaded along the sole. */
+function fillFrontLeg(ctx: CanvasRenderingContext2D, leg: Path2D, foot: LegPose, tones: CrewTones, silhouette?: string): void {
+  ctx.fillStyle = silhouette ?? tones.body;
+  ctx.fill(leg);
+  if (silhouette) return;
   ctx.save();
-  ctx.translate(x + 5, -9 - lift);
-  ctx.rotate(swing);
-  ctx.beginPath();
-  ctx.roundRect(-5, -3, 10, 12, [2, 2, 4.5, 4.5]);
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.stroke();
+  ctx.translate(foot.x, foot.y);
+  ctx.rotate(foot.tilt);
+  fill(ctx, art.FOOT_SHADE, tones.shadow);
   ctx.restore();
 }
 
 function visor(ctx: CanvasRenderingContext2D, silhouette?: string): void {
-  ctx.beginPath();
-  ctx.ellipse(6, -26, 9, 6, 0, 0, Math.PI * 2);
-  ctx.fillStyle = silhouette ?? VISOR_SHADE;
-  ctx.fill();
-  ctx.stroke();
-  if (silhouette) return;
-  ctx.beginPath();
-  ctx.ellipse(6.5, -27, 7.5, 4.3, 0, 0, Math.PI * 2);
-  ctx.fillStyle = VISOR;
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(9, -28.5, 3.2, 1.6, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255,255,255,0.9)';
-  ctx.fill();
+  outline(ctx, art.VISOR, silhouette);
+  if (silhouette) fill(ctx, art.VISOR, silhouette);
+  else for (const p of art.VISOR_PARTS) fill(ctx, p.d, p.fill);
 }
-
-const hatPaths = new Map<string, Path2D>();
 
 function drawHat(ctx: CanvasRenderingContext2D, hat: number | undefined, color: PlayerColor, silhouette?: string): void {
   if (!hat) return;
-  const lw = ctx.lineWidth;
   for (const part of hatOf(hat).parts) {
-    let path = hatPaths.get(part.d);
-    if (!path) hatPaths.set(part.d, (path = new Path2D(part.d)));
+    const path = pathOf(part.d);
     if (part.fill !== 'none') {
       ctx.fillStyle = silhouette ?? (part.fill === 'body' ? color.body : part.fill === 'shadow' ? color.shadow : part.fill);
       ctx.fill(path);
     }
     if (part.stroke === 'none') continue;
     ctx.save();
-    ctx.lineWidth = part.width ?? lw;
+    ctx.lineWidth = part.width ?? HAT_LINE;
     ctx.lineCap = 'round';
     ctx.strokeStyle = silhouette ?? part.stroke ?? OUTLINE;
     ctx.stroke(path);
     ctx.restore();
   }
+}
+
+/** The part of a ghost's sprite, in crewmate units: room for the tallest hat and the tail. */
+const GHOST_BOX = { x: -26, y: -66, w: 52, h: 72 };
+let ghostSprite: CanvasRenderingContext2D | null = null;
+
+/** A ghost: painted solid off screen, then blended once so its layers don't show through each other. */
+function drawGhost(ctx: CanvasRenderingContext2D, color: PlayerColor, hat?: number): void {
+  const g = (ghostSprite ??= document.createElement('canvas').getContext('2d')!);
+  const m = ctx.getTransform();
+  const k = Math.hypot(m.a, m.b) || 1;
+  const { x, y, w, h } = GHOST_BOX;
+  const cw = Math.ceil(w * k);
+  const ch = Math.ceil(h * k);
+  // Only ever grow the canvas: resizing it for every ghost would be slow.
+  if (g.canvas.width < cw) g.canvas.width = cw;
+  if (g.canvas.height < ch) g.canvas.height = ch;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, g.canvas.width, g.canvas.height);
+  g.setTransform(k, 0, 0, k, -x * k, -y * k);
+  g.lineJoin = 'round';
+
+  const t = performance.now() / 300;
+  const tones = art.tonesOf(color);
+  outline(g, art.PACK);
+  shaded(g, art.PACK, tones.shadow, art.PACK_PARTS, tones);
+  // body with a wavy tail
+  const body = new Path2D();
+  body.moveTo(-11, -6);
+  body.lineTo(-11, -25);
+  body.bezierCurveTo(-11, -41, 13, -41, 13, -25);
+  body.lineTo(13, -6);
+  for (let i = 0; i < 4; i++) {
+    const px = 13 - i * 6;
+    body.quadraticCurveTo(px - 3, -2 + Math.sin(t * 2 + i) * 3 + (i % 2 ? 4 : -2), px - 6, -6);
+  }
+  body.closePath();
+  g.lineWidth = art.BODY_LINE;
+  g.strokeStyle = OUTLINE;
+  g.stroke(body);
+  g.fillStyle = tones.body;
+  g.fill(body);
+  g.save();
+  g.clip(body);
+  for (const p of art.GHOST_PARTS) fill(g, p.d, tones[p.fill]);
+  g.restore();
+  visor(g);
+  drawHat(g, hat, color);
+
+  ctx.globalAlpha *= 0.55;
+  ctx.drawImage(g.canvas, 0, 0, cw, ch, x, y + Math.sin(t) * 2 - 6, cw / k, ch / k);
 }
 
 /** Draw a crewmate with feet at (x, y). About 40 units tall at scale 1. */
@@ -89,38 +140,12 @@ export function drawCrewmate(ctx: CanvasRenderingContext2D, x: number, y: number
   ctx.translate(x, y);
   ctx.scale(scale * facing, scale);
   ctx.globalAlpha *= o.alpha ?? 1;
-  ctx.lineWidth = 2.4;
   ctx.lineJoin = 'round';
   const sil = o.silhouette;
-  ctx.strokeStyle = sil ?? OUTLINE;
-  const bodyFill = sil ?? color.body;
-  const shadeFill = sil ?? color.shadow;
+  const tones = art.tonesOf(color);
 
   if (o.ghost) {
-    ctx.globalAlpha *= 0.55;
-    const t = performance.now() / 300;
-    ctx.translate(0, Math.sin(t) * 2 - 6);
-    // backpack
-    ctx.beginPath();
-    ctx.roundRect(-17, -30, 8, 18, 3);
-    ctx.fillStyle = color.shadow;
-    ctx.fill();
-    ctx.stroke();
-    // body with wavy tail
-    ctx.beginPath();
-    ctx.moveTo(-11, -25);
-    ctx.bezierCurveTo(-11, -41, 13, -41, 13, -25);
-    ctx.lineTo(13, -8);
-    for (let i = 0; i <= 4; i++) {
-      const px = 13 - i * 6;
-      ctx.quadraticCurveTo(px - 3, -2 + Math.sin(t * 2 + i) * 3 + (i % 2 ? 4 : -2), px - 6, -6);
-    }
-    ctx.closePath();
-    ctx.fillStyle = color.body;
-    ctx.fill();
-    ctx.stroke();
-    visor(ctx);
-    drawHat(ctx, o.hat, color);
+    drawGhost(ctx, color, o.hat);
     ctx.restore();
     return;
   }
@@ -148,41 +173,44 @@ export function drawCrewmate(ctx: CanvasRenderingContext2D, x: number, y: number
     ctx.fill();
   }
 
-  // back leg
-  leg(ctx, -9 - stride * 0.45, backLift, shadeFill, stride * 0.06);
-
-  ctx.save();
-  ctx.translate(0, bob - 8);
-  ctx.rotate(lean);
-  ctx.scale(1, 1 + stretch + breathe);
-  ctx.translate(0, 8);
-  // backpack
-  ctx.beginPath();
-  ctx.roundRect(-17 + packSway, -31, 9, 19, 3);
-  ctx.fillStyle = shadeFill;
-  ctx.fill();
-  ctx.stroke();
-  // body
-  bodyPath(ctx);
-  ctx.fillStyle = bodyFill;
-  ctx.fill();
-  if (!sil) {
+  const upper = (draw: () => void) => {
     ctx.save();
-    ctx.clip();
-    ctx.fillStyle = color.shadow;
-    ctx.beginPath();
-    ctx.ellipse(-12, -14, 9, 16, 0, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.translate(0, bob - 8);
+    ctx.rotate(lean);
+    ctx.scale(1, 1 + stretch + breathe);
+    ctx.translate(0, 8);
+    draw();
     ctx.restore();
-  }
-  bodyPath(ctx);
-  ctx.stroke();
-  visor(ctx, sil);
-  drawHat(ctx, o.hat, color, sil);
-  ctx.restore();
+  };
+  // Same transform as `upper`, for the tops of the legs.
+  const cosL = Math.cos(lean);
+  const sinL = Math.sin(lean);
+  const sy = 1 + stretch + breathe;
+  const toGround = (px: number, py: number) => [cosL * px - sinL * sy * (py + 8), bob - 8 + sinL * px + cosL * sy * (py + 8)] as const;
+  const backFoot = { x: art.BACK_FOOT.x - stride * 1.05, y: -backLift, tilt: stride * 0.05 };
+  const frontFoot = { x: art.FRONT_FOOT.x + stride * 1.05, y: -frontLift, tilt: -stride * 0.05 };
+  const backLeg = new Path2D(art.legPath(art.BACK_HIP, backFoot, toGround));
+  const frontLeg = new Path2D(art.legPath(art.FRONT_HIP, frontFoot, toGround));
 
-  // front leg (drawn over the body's lower edge)
-  leg(ctx, 3 + stride * 0.45, frontLift, bodyFill, -stride * 0.06);
+  // Each part's outline goes under the fills of the parts it joins, so the body and legs read as one shape.
+  outline(ctx, backLeg, sil);
+  upper(() => {
+    ctx.save();
+    ctx.translate(packSway, 0);
+    outline(ctx, art.PACK, sil);
+    shaded(ctx, art.PACK, tones.shadow, art.PACK_PARTS, tones, sil);
+    ctx.restore();
+    outline(ctx, art.BODY, sil);
+  });
+  ctx.fillStyle = sil ?? tones.shadow;
+  ctx.fill(backLeg);
+  outline(ctx, frontLeg, sil);
+  upper(() => shaded(ctx, art.BODY, tones.shadow, art.BODY_PARTS, tones, sil));
+  fillFrontLeg(ctx, frontLeg, frontFoot, tones, sil);
+  upper(() => {
+    visor(ctx, sil);
+    drawHat(ctx, o.hat, color, sil);
+  });
   ctx.restore();
 }
 
@@ -194,10 +222,6 @@ export function drawKillOutline(ctx: CanvasRenderingContext2D, x: number, y: num
   for (const [dx, dy] of OUTLINE_DIRS) drawCrewmate(ctx, x + dx * 2.6, y + dy * 2.6, color, { ...o, silhouette: KILL_OUTLINE });
 }
 
-/** Height where a body is cut in half. */
-const CUT = -20;
-const FLESH = '#f6d6d6';
-const BONE = '#f4f1ea';
 /** The victim stands for a moment, then the top half topples off. */
 const STAND_MS = 300;
 const FALL_MS = 1000;
@@ -212,65 +236,36 @@ function lowerHalf(ctx: CanvasRenderingContext2D, color: PlayerColor, bone: numb
   ctx.beginPath();
   ctx.ellipse(1, 0, 14, 3.8, 0, 0, Math.PI * 2);
   ctx.fill();
-  leg(ctx, -9, 0, color.shadow);
-  // backpack stub
-  ctx.beginPath();
-  ctx.roundRect(-17, CUT, 9, 8, [0, 0, 3, 3]);
-  ctx.fillStyle = color.shadow;
-  ctx.fill();
-  ctx.stroke();
-  // torso, cut with a jagged edge
-  const torso = () => {
-    ctx.beginPath();
-    ctx.moveTo(-11, -8);
-    ctx.lineTo(-11, CUT);
-    for (let i = 1; i <= 6; i++) ctx.lineTo(-11 + i * 4, CUT + (i % 2 ? -2.5 : 0));
-    ctx.lineTo(13, -8);
-    ctx.closePath();
-  };
-  torso();
-  ctx.fillStyle = color.body;
-  ctx.fill();
-  ctx.save();
-  ctx.clip();
-  ctx.fillStyle = color.shadow;
-  ctx.beginPath();
-  ctx.ellipse(-12, -14, 9, 16, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-  torso();
-  ctx.stroke();
+  const tones = art.tonesOf(color);
+  const backLeg = pathOf(art.legPath(art.BACK_HIP, art.BACK_FOOT));
+  const frontLeg = pathOf(art.legPath(art.FRONT_HIP, art.FRONT_FOOT));
+  outline(ctx, backLeg);
+  outline(ctx, art.PACK_STUB);
+  fill(ctx, art.PACK_STUB, tones.shadow);
+  outline(ctx, art.TORSO);
+  ctx.fillStyle = tones.shadow;
+  ctx.fill(backLeg);
+  outline(ctx, frontLeg);
+  fill(ctx, art.TORSO, tones.shadow);
+  fill(ctx, art.TORSO_LIT, tones.body);
+  fillFrontLeg(ctx, frontLeg, art.FRONT_FOOT, tones);
   // cut surface
   ctx.beginPath();
   ctx.ellipse(1, CUT - 0.5, 10.5, 2.8, 0, 0, Math.PI * 2);
-  ctx.fillStyle = FLESH;
+  ctx.fillStyle = art.FLESH;
   ctx.fill();
   ctx.lineWidth = 1.2;
-  ctx.strokeStyle = '#b8565a';
+  ctx.strokeStyle = art.FLESH_LINE;
   ctx.stroke();
-  ctx.lineWidth = 2.4;
-  ctx.strokeStyle = OUTLINE;
-  // bone
   if (bone > 0) {
     ctx.save();
-    ctx.translate(2.5, CUT - 0.5);
-    ctx.rotate(-0.28);
+    ctx.translate(art.BONE_X, CUT);
+    ctx.rotate(art.BONE_TILT);
     ctx.scale(bone, bone);
-    ctx.beginPath();
-    ctx.roundRect(-2.2, -11, 4.4, 11, 1.5);
-    ctx.fillStyle = BONE;
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(-2.3, -11.5, 2.9, 0, Math.PI * 2);
-    ctx.arc(2.3, -11.5, 2.9, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = BONE;
-    ctx.fillRect(-2.2, -12, 4.4, 3); // hide the seam between knobs and shaft
+    outline(ctx, art.BONE);
+    fill(ctx, art.BONE, art.BONE_FILL);
     ctx.restore();
   }
-  leg(ctx, 3, 0, color.body);
 }
 
 /**
@@ -286,9 +281,7 @@ export function drawBody(ctx: CanvasRenderingContext2D, x: number, y: number, co
   const k = clamp01((ageMs - STAND_MS) / FALL_MS);
   ctx.save();
   ctx.translate(x, y);
-  ctx.lineWidth = 2.4;
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = OUTLINE;
   lowerHalf(ctx, color, easeOutBack(clamp01((k - 0.25) / 0.4)));
   if (k < 1) {
     // Top half: tips back around the rear of the cut, speeding up as it falls, then fades.

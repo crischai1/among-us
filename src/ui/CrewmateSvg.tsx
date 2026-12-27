@@ -1,5 +1,6 @@
 import { colorOf } from '../../shared/colors';
 import { hatOf } from '../../shared/cosmetics';
+import * as art from '../../shared/crewArt';
 
 interface Props {
   color: number;
@@ -13,9 +14,28 @@ interface Props {
   style?: React.CSSProperties;
 }
 
+const BACK_LEG = art.legPath(art.BACK_HIP, art.BACK_FOOT);
+const FRONT_LEG = art.legPath(art.FRONT_HIP, art.FRONT_FOOT);
+
 /** SVG crewmate for menus, meeting cards and cutscenes (matches the canvas drawing). */
 export function CrewmateSvg({ color, hat = 0, size = 48, dead, ghost, facing = 1, className, style }: Props) {
   const c = colorOf(color);
+  const tones = art.tonesOf(c);
+  const outline = (d: string) => <path d={d} strokeWidth={art.BODY_LINE} />;
+  const parts = (list: readonly art.CrewPart[]) => list.map((p) => <path key={p.d} d={p.d} fill={tones[p.fill]} stroke="none" />);
+  /** The body and legs, each outlined beneath the fills it joins, so they read as one shape. */
+  const standing = (d: string, lit: readonly art.CrewPart[]) => (
+    <>
+      {outline(BACK_LEG)}
+      {outline(d)}
+      <path d={BACK_LEG} fill={tones.shadow} stroke="none" />
+      {outline(FRONT_LEG)}
+      <path d={d} fill={tones.shadow} stroke="none" />
+      {parts(lit)}
+      <path d={FRONT_LEG} fill={tones.body} stroke="none" />
+      <path d={art.FOOT_SHADE} transform={`translate(${art.FRONT_FOOT.x} ${art.FRONT_FOOT.y})`} fill={tones.shadow} stroke="none" />
+    </>
+  );
   return (
     <svg
       width={size}
@@ -25,26 +45,36 @@ export function CrewmateSvg({ color, hat = 0, size = 48, dead, ghost, facing = 1
       style={{ transform: facing === -1 ? 'scaleX(-1)' : undefined, opacity: ghost ? 0.55 : 1, overflow: 'visible', ...style }}
       aria-hidden
     >
-      <g stroke="#0b0b10" strokeWidth={2.4} strokeLinejoin="round">
+      <g stroke={art.OUTLINE} strokeWidth={2.4} strokeLinejoin="round">
         {dead ? (
           <>
-            <rect x={-2} y={-26} width={5} height={14} rx={2} fill="#f2f2f2" />
-            <circle cx={-1.5} cy={-27} r={3.2} fill="#f2f2f2" />
-            <circle cx={2.5} cy={-27} r={3.2} fill="#f2f2f2" />
-            <rect x={-9} y={-12} width={10} height={12} rx={3} fill={c.shadow} />
-            <rect x={3} y={-12} width={10} height={12} rx={3} fill={c.body} />
-            <path d="M-11 -8 L-11 -17 L-7 -20 L-3 -17 L1 -20 L5 -17 L9 -20 L13 -17 L13 -8 Z" fill={c.body} />
+            {outline(art.PACK_STUB)}
+            <path d={art.PACK_STUB} fill={tones.shadow} stroke="none" />
+            {standing(art.TORSO, [{ d: art.TORSO_LIT, fill: 'body' }])}
+            <ellipse cx={1} cy={art.CUT - 0.5} rx={10.5} ry={2.8} fill={art.FLESH} stroke={art.FLESH_LINE} strokeWidth={1.2} />
+            <g transform={`translate(${art.BONE_X} ${art.CUT}) rotate(${(art.BONE_TILT * 180) / Math.PI})`}>
+              {outline(art.BONE)}
+              <path d={art.BONE} fill={art.BONE_FILL} stroke="none" />
+            </g>
           </>
         ) : (
           <>
-            {!ghost && <rect x={-9} y={-12} width={10} height={12} rx={3} fill={c.shadow} />}
-            <rect x={-17} y={-31} width={9} height={19} rx={3} fill={c.shadow} />
-            <path d={ghost ? 'M-11 -8 L-11 -25 C-11 -41 13 -41 13 -25 L13 -8 Q10 -2 7 -6 Q4 0 1 -6 Q-2 0 -5 -6 Q-8 -2 -11 -8 Z' : 'M-11 -8 L-11 -25 C-11 -41 13 -41 13 -25 L13 -8 Z'} fill={c.body} />
-            <path d="M-11 -8 L-11 -25 C-11 -30 -9 -33 -6 -35 C-8 -25 -6 -14 -3 -8 Z" fill={c.shadow} stroke="none" />
-            {!ghost && <rect x={3} y={-12} width={10} height={12} rx={3} fill={c.body} />}
-            <ellipse cx={6} cy={-26} rx={9} ry={6} fill="#4e7a93" />
-            <ellipse cx={6.5} cy={-27} rx={7.5} ry={4.3} fill="#93c9e0" stroke="none" />
-            <ellipse cx={9} cy={-28.5} rx={3.2} ry={1.6} fill="rgba(255,255,255,0.9)" stroke="none" />
+            {outline(art.PACK)}
+            <path d={art.PACK} fill={tones.shadow} stroke="none" />
+            {parts(art.PACK_PARTS)}
+            {ghost ? (
+              <>
+                {outline(art.GHOST_BODY)}
+                <path d={art.GHOST_BODY} fill={tones.body} stroke="none" />
+                {parts(art.GHOST_PARTS)}
+              </>
+            ) : (
+              standing(art.BODY, art.BODY_PARTS)
+            )}
+            {outline(art.VISOR)}
+            {art.VISOR_PARTS.map((p) => (
+              <path key={p.d} d={p.d} fill={p.fill} stroke="none" />
+            ))}
             {hatOf(hat).parts.map((p, i) => (
               <path
                 key={i}
