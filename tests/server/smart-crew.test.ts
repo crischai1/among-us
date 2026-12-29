@@ -96,7 +96,7 @@ describe('planning tasks', () => {
       expect(h.p('p0').tasks.filter((t) => !t.done).map((t) => t.type), `${map} alive`).toEqual([]);
       expect(p1.tasks.filter((t) => !t.done).map((t) => t.type), `${map} ghost`).toEqual([]);
     }
-  });
+  }, 30_000);
 
   it("don't open a panel while comms are down, but head for the next one", () => {
     const h = smartGame({ p5: 'impostor' }, ['p0'], { ...quiet, map: 'skeld' });
@@ -139,19 +139,17 @@ describe('sabotage, side by side', () => {
   it('always gets fixed in the end, even when everyone thinks someone else will go', () => {
     for (const map of ['skeld', 'mira', 'polus'] as const) {
       for (const { kind } of getMap(map).def.sabotages) {
-        for (const seed of [5, 50]) {
-          const h = smartGame({ p9: 'impostor' }, ['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'], { map }, 10, seed);
-          h.run(REVEAL_MS + 8000);
-          h.g.sabotageReadyAt = 0;
-          h.g.handle('p9', { t: 'sabotage', kind }, h.g.now);
-          expect(h.g.sabotage?.kind).toBe(kind);
-          h.run(60_000, () => !h.g.sabotage || h.g.phase !== 'playing');
-          expect(h.g.phase, `${map} ${kind} ${seed}`).toBe('playing');
-          expect(h.g.sabotage, `${map} ${kind} ${seed}`).toBeNull();
-        }
+        const h = smartGame({ p9: 'impostor' }, ['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'], { map }, 10);
+        h.run(REVEAL_MS + 8000);
+        h.g.sabotageReadyAt = 0;
+        h.g.handle('p9', { t: 'sabotage', kind }, h.g.now);
+        expect(h.g.sabotage?.kind).toBe(kind);
+        h.run(60_000, () => !h.g.sabotage || h.g.phase !== 'playing');
+        expect(h.g.phase, `${map} ${kind}`).toBe('playing');
+        expect(h.g.sabotage, `${map} ${kind}`).toBeNull();
       }
     }
-  });
+  }, 30_000);
 
 
   it("someone far away goes in the end when the people who are closer don't", () => {

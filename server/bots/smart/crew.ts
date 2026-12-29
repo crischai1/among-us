@@ -12,7 +12,7 @@ import { SmartMover } from './crew-mover';
 import { nextTask, walkTo } from './crew-route';
 import type { SmartMemory } from './memory';
 
-export const TUNE = {
+const TUNE = {
   /** ms: how much a trusted face near a task is worth when it's dangerous... */
   friend: 7000,
   /** ...and how much worse it is with someone we suspect around. */
@@ -27,8 +27,6 @@ export const TUNE = {
   flee: 0.75,
   /** Odds at which something new is worth a meeting. */
   button: 0.75,
-  check: 1,
-  escort: 1,
 };
 
 /** Odds of being an impostor at which we'd rather work somewhere else, and at which we don't count on someone at all. */
@@ -90,7 +88,7 @@ export class SmartCrew extends BotBrain {
     if (w.impostor || !w.alive) return;
     this.atStart ??= new Map(w.others().map((p) => [p.id, this.odds(p.id)]));
     const seen = w.visible(now);
-    if (TUNE.check) this.missing(w, seen, now);
+    this.missing(w, seen, now);
     // Dead on vitals and we know about where they were: look there before calling everyone.
     for (const [id, at] of this.mem.vitals) {
       const l = this.mem.last.get(id);
@@ -264,7 +262,7 @@ export class SmartCrew extends BotBrain {
   protected override buttonTick(w: BotWorld, now: number): boolean {
     const btn = w.map.def.button;
     if (super.buttonTick(w, now)) return true;
-    if (!TUNE.button || !btn || w.pub!.sabotage || w.priv!.emergencyLeft <= 0) return false;
+    if (!btn || w.pub!.sabotage || w.priv!.emergencyLeft <= 0) return false;
     const eta = (w.walk(w.x, w.y, 'button', btn.x, btn.y) / w.speed) * 1000;
     if (now + eta < w.pub!.buttonReadyAt - 1500) return false;
     // Whatever we already knew at the last meeting has been talked about.
@@ -388,7 +386,7 @@ export class SmartCrew extends BotBrain {
 
   protected override pickIdle(w: BotWorld, now: number): NonNullable<BotBrain['idle']> {
     const danger = this.danger(w);
-    if (w.alive && TUNE.escort) {
+    if (w.alive) {
       const pal = this.rng() < 0.35 + danger ? this.company(w, now) : null;
       if (pal) {
         const l = this.mem.last.get(pal)!;
@@ -406,7 +404,7 @@ export class SmartCrew extends BotBrain {
 
   // Tasks
 
-  /** Extra ms it's worth to not go to a task (negative: good company there). */
+  /** How many ms of walking we'd put up with to not go to a task first (negative: good company there). */
   private bias(w: BotWorld, t: TaskView, st: StationDef, danger: number, now: number): number {
     let ms = this.jitter(t.id) * 1500;
     if (!w.alive) return ms;
