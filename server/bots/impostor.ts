@@ -8,7 +8,7 @@ import { pointGoal } from './nav';
 import { ventRoutes, VentTrip } from './vents';
 import type { BotWorld, Seen, SeenBody } from './world';
 
-interface Act {
+export interface Act {
   stationId: string;
   /** When we've stood there long enough (0 = still walking). */
   until: number;
@@ -26,25 +26,25 @@ const STALK_EARLY_MS = 7000;
 export class ImpostorPlay {
   /** Rooms we killed in this round. */
   killRooms: string[] = [];
-  private act: Act | null = null;
-  private faked = new Set<string>();
-  private prey: { id: string; since: number; x: number; y: number; gap: number } | null = null;
-  private nextPlan = 0;
-  private restUntil = 0;
-  private strike: { eid: number; at: number } | null = null;
-  private chances = new Map<string, { until: number; go: boolean }>();
+  protected act: Act | null = null;
+  protected faked = new Set<string>();
+  protected prey: { id: string; since: number; x: number; y: number; gap: number } | null = null;
+  protected nextPlan = 0;
+  protected restUntil = 0;
+  protected strike: { eid: number; at: number } | null = null;
+  protected chances = new Map<string, { until: number; go: boolean }>();
   /** Nerves: time after the cooldown before going hunting again. */
-  private readyAt = 0;
-  private trip: VentTrip | null = null;
-  private selfReport: { body: SeenBody; at: number } | null = null;
-  private killedAt = -Infinity;
-  private sabAt = 0;
-  private sabCheck = 0;
-  private shiftCheck = 0;
+  protected readyAt = 0;
+  protected trip: VentTrip | null = null;
+  protected selfReport: { body: SeenBody; at: number } | null = null;
+  protected killedAt = -Infinity;
+  protected sabAt = 0;
+  protected sabCheck = 0;
+  protected shiftCheck = 0;
 
   constructor(
-    private readonly b: BotBrain,
-    private readonly w: BotWorld,
+    protected readonly b: BotBrain,
+    protected readonly w: BotWorld,
   ) {}
 
   newRound(now: number): void {
@@ -61,7 +61,7 @@ export class ImpostorPlay {
     this.readyAt = now + 12_000 + this.nerve() * 1.5;
   }
 
-  private nerve(): number {
+  protected nerve(): number {
     return (1 - this.b.me.bold * 0.4) * Math.max(0.1, 1 - this.urgency() * 1.4) * (8000 + this.b.rng() * 32_000);
   }
 
@@ -91,22 +91,22 @@ export class ImpostorPlay {
 
   // ---- reading the room ----
 
-  private crewLeft(): number {
+  protected crewLeft(): number {
     return this.w.others().filter((p) => !this.w.isMate(p.id) && !this.b.mem.dead.has(p.id)).length;
   }
-  private impostorsLeft(): number {
+  protected impostorsLeft(): number {
     return 1 + this.w.others().filter((p) => this.w.isMate(p.id)).length;
   }
 
   /** 0-1: many more kills needed, or the crew nearly done with tasks. */
-  private urgency(): number {
+  protected urgency(): number {
     if (!this.w.pub) return 0;
     const need = this.crewLeft() - this.impostorsLeft();
     return Math.max(0, Math.min(1, Math.max(0, need - 4) * 0.3 + (this.w.pub.taskBar ?? 0.4) * 0.4));
   }
 
   /** How many crewmates would (or might) see something happen at (x, y). */
-  private exposure(seen: Seen[], preyId: string, x: number, y: number, now: number): number {
+  protected exposure(seen: Seen[], preyId: string, x: number, y: number, now: number): number {
     const { b, w } = this;
     const sight = w.crewVision(now);
     let n = 0;
@@ -129,8 +129,8 @@ export class ImpostorPlay {
     return n;
   }
 
-  private overlooked = new Map<string, { until: number; miss: boolean }>();
-  private overlooks(id: string, now: number): boolean {
+  protected overlooked = new Map<string, { until: number; miss: boolean }>();
+  protected overlooks(id: string, now: number): boolean {
     let o = this.overlooked.get(id);
     if (!o || now > o.until) this.overlooked.set(id, (o = { until: now + 5000, miss: this.b.rng() < 0.12 + this.b.me.bold * 0.1 }));
     return o.miss;
@@ -138,7 +138,7 @@ export class ImpostorPlay {
 
   // ---- killing ----
 
-  private tryKill(seen: Seen[], now: number): boolean {
+  protected tryKill(seen: Seen[], now: number): boolean {
     const { b, w } = this;
     const reach = w.killRange - 10;
     let best: { s: Seen; risk: number } | null = null;
@@ -166,10 +166,10 @@ export class ImpostorPlay {
     this.strike = null;
     return true;
   }
-  private victim: { id: string; x: number; y: number; at: number } | null = null;
+  protected victim: { id: string; x: number; y: number; at: number } | null = null;
 
   /** A riskier kill: decide once per opportunity, not every tick. */
-  private chance(s: Seen, risk: number, seen: Seen[], now: number): boolean {
+  protected chance(s: Seen, risk: number, seen: Seen[], now: number): boolean {
     const { b, w } = this;
     const key = `${s.id}:${risk < 1 ? 'maybe' : Math.floor(risk)}`;
     let c = this.chances.get(key);
@@ -188,7 +188,7 @@ export class ImpostorPlay {
   }
 
   /** Shut the doors on a victim who's alone in a room with us. */
-  private trap(now: number): void {
+  protected trap(now: number): void {
     const { b, w } = this;
     const room = w.map.roomAt(w.x, w.y);
     if (!room || w.map.def.manualDoors || !w.map.def.doors.some((d) => d.room === room && !d.auto)) return;
@@ -197,7 +197,7 @@ export class ImpostorPlay {
   }
 
   /** The kill went through if we're now standing where they were. */
-  private confirmKill(now: number): void {
+  protected confirmKill(now: number): void {
     const v = this.victim;
     if (!v) return;
     const { b, w } = this;
@@ -222,7 +222,7 @@ export class ImpostorPlay {
     this.getAway(any, now);
   }
 
-  private getAway(body: SeenBody, now: number): void {
+  protected getAway(body: SeenBody, now: number): void {
     const { b, w } = this;
     const seen = w.visible(now).filter((s) => !s.mate);
     const company = seen.length > 0;
@@ -248,7 +248,7 @@ export class ImpostorPlay {
   }
 
   /** Head for a pretend task well away from here. */
-  private leave(from: { x: number; y: number }, now: number): void {
+  protected leave(from: { x: number; y: number }, now: number): void {
     const { b, w } = this;
     const far = this.spots().filter((id) => {
       const d = w.toStation(from.x, from.y, id);
@@ -260,7 +260,7 @@ export class ImpostorPlay {
 
   // ---- hunting ----
 
-  private hunt(seen: Seen[], now: number): boolean {
+  protected hunt(seen: Seen[], now: number): boolean {
     const { b, w } = this;
     // Commit to a plan for a moment instead of dithering between two people.
     if (this.prey && now < this.nextPlan) {
@@ -308,7 +308,7 @@ export class ImpostorPlay {
 
   // ---- shapeshifting ----
 
-  private shapeshift(now: number): void {
+  protected shapeshift(now: number): void {
     const { b, w } = this;
     const s = w.priv!.shift;
     if (!s || now < this.shiftCheck) return;
@@ -331,7 +331,7 @@ export class ImpostorPlay {
 
   // ---- sabotage ----
 
-  private sabotage(now: number): void {
+  protected sabotage(now: number): void {
     const { b, w } = this;
     if (now < this.sabCheck) return;
     this.sabCheck = now + 900 + b.rng() * 400;
@@ -374,7 +374,7 @@ export class ImpostorPlay {
   }
 
   /** On the way out, shut the doors behind us so the body keeps. */
-  private lockUp(now: number): void {
+  protected lockUp(now: number): void {
     const { b, w } = this;
     const room = this.killRooms[this.killRooms.length - 1];
     if (!room || !w.alive || now - this.killedAt > 15_000 || now < (w.priv!.doorReadyAt[room] ?? 0)) return;
@@ -398,7 +398,7 @@ export class ImpostorPlay {
   // ---- blending in ----
 
   /** Places it makes sense to stand and look busy: our own list, then anything else on the map. */
-  private spots(): string[] {
+  protected spots(): string[] {
     const { w } = this;
     const mine = w.priv!.tasks.map((t) => t.stationId).filter((id) => w.map.stations.has(id));
     const all = w.map.def.tasks.map((r) => r.steps[0][0]).filter((id) => w.map.stations.has(id));
@@ -406,7 +406,7 @@ export class ImpostorPlay {
   }
 
   /** How many tasks bring people near this spot (anyone who knows the map knows this). */
-  private traffic(id: string): number {
+  protected traffic(id: string): number {
     let n = this.busy.get(id);
     if (n === undefined) {
       const st = this.w.map.stations.get(id)!;
@@ -415,9 +415,9 @@ export class ImpostorPlay {
     }
     return n;
   }
-  private busy = new Map<string, number>();
+  protected busy = new Map<string, number>();
 
-  private nextAct(now: number): Act | null {
+  protected nextAct(now: number): Act | null {
     const { b, w } = this;
     let ids = this.spots().filter((id) => !this.faked.has(id));
     if (ids.length < 3) {
@@ -450,7 +450,7 @@ export class ImpostorPlay {
   }
 
   /** Walk between pretend tasks and stand at each for about as long as it would take. */
-  private blend(now: number): void {
+  protected blend(now: number): void {
     const { b, w } = this;
     this.act ??= this.nextAct(now);
     const a = this.act;
