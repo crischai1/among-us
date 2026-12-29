@@ -39,6 +39,10 @@ export type Heard =
   /** Announces or asks for a vote. */
   | { k: 'vote'; who: string }
   | { k: 'skip' }
+  /** "It was me", "im the impostor", "ok vote me": gives themselves up, joking or not. */
+  | { k: 'confess' }
+  /** "jk", "i made it up", "nvm": takes back what they said before. */
+  | { k: 'takeBack' }
   /** "Yeah", "true", "same": backs up whoever spoke last. */
   | { k: 'agree' }
   | { k: 'disagree' };

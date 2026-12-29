@@ -203,7 +203,7 @@ export class Casebook {
         const by = last && mine.filter((f) => Math.abs(f.at - last.at) < 1600).sort((a, b) => dist(a.x, a.y, last.x, last.y) - dist(b.x, b.y, last.x, last.y))[0];
         if (last && by && c.to - last.at < 45_000 && dist(by.x, by.y, last.x, last.y) < NEAR) {
           n += 0.7 * Math.exp(-(c.to - last.at) / 25_000);
-          c.reasons.set(id, { k: 'lastWith', victim: w.name(victim), room: w.roomName(last.room) ?? 'the hallway' });
+          c.reasons.set(id, { k: 'lastWith', victim: w.name(victim), room: w.roomName(last.room) ?? 'the hallway', alone: false });
         }
         // Seen close to the scene, or on the way there.
         const close = c.room && mine.map((f) => ({ f, d: this.walk(f.x, f.y, c.room!, c.spot) })).sort((a, b) => a.d - b.d)[0];

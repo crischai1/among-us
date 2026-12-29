@@ -6,11 +6,14 @@ export type Reason =
   | { k: 'vent'; room: string }
   | { k: 'shift'; as: string }
   | { k: 'atBody'; victim: string }
-  | { k: 'lastWith'; victim: string; room: string }
+  /** `alone`: nobody else was with the two of them. */
+  | { k: 'lastWith'; victim: string; room: string; alone: boolean }
   | { k: 'headed'; room: string }
   | { k: 'faked'; room: string }
   | { k: 'lied'; said: string; actual: string }
   | { k: 'madeUp' } // used me as an alibi, and I wasn't there
+  | { k: 'framed' } // said they saw me do it, and I didn't
+  | { k: 'confessed' } // said it was them
   | { k: 'story'; other: string } // their story and another player's can't both be true
   | { k: 'accused'; by: string; saw: 'kill' | 'vent' | 'shift' | null }
   | { k: 'wrongVote'; victim: string } // pushed to vote out someone innocent
@@ -93,7 +96,7 @@ const TASK_WORDS: Record<string, string[]> = {
 };
 
 /** Reasons that point at somebody all by themselves. */
-const PLAIN_ENOUGH = new Set<Reason['k']>(['kill', 'vent', 'shift', 'atBody', 'faked', 'lied', 'madeUp']);
+const PLAIN_ENOUGH = new Set<Reason['k']>(['kill', 'vent', 'shift', 'atBody', 'faked', 'lied', 'madeUp', 'framed', 'confessed']);
 
 /** One way of saying it. Every line has to survive a round trip through `understand()`. */
 export function render(s: Say, rng: Rng): string {
@@ -125,11 +128,14 @@ function phrase(s: Say, rng: Rng): string {
       case 'vent': return p(`i saw ${them} vent ${at(r.room)}`, `${they} vented ${at(r.room)}`, `${they} came out of the vent ${at(r.room)}`);
       case 'shift': return p(`i saw ${them} shapeshift into ${r.as}`, `${they} shifted into ${r.as} right in front of me`, `${they} shapeshifted into ${r.as}`);
       case 'atBody': return p(`${they} ${were} right next to ${r.victim}'s body`, `${they} ${were} standing over ${r.victim}'s body`, `${they} ${were} by the body and didn't report it`);
-      case 'lastWith': return p(`${they} ${were} with ${r.victim} ${at(r.room)} last i saw`, `${they} ${were} alone with ${r.victim} ${at(r.room)}`, `last time i saw ${r.victim} ${they} ${were} with them ${at(r.room)}`);
+      case 'lastWith': return r.alone && rng() < 0.5 ? p(`${they} ${were} alone with ${r.victim} ${at(r.room)}`, `${they} ${were} alone with ${r.victim} ${at(r.room)} last i saw`)
+        : p(`${they} ${were} with ${r.victim} ${at(r.room)} last i saw`, `last time i saw ${r.victim} ${they} ${were} with them ${at(r.room)}`, `${they} ${were} with ${r.victim} ${at(r.room)} not long before`);
       case 'headed': return p(`i saw ${them} going ${to(r.room)} right before`, `${they} ${were} heading ${to(r.room)} right before it happened`, `${they} went ${to(r.room)} just before the body`);
       case 'faked': return p(`${they} ${were} faking tasks ${at(r.room)}`, `${they} faked a task ${at(r.room)}, the bar didn't move`, `${they} stood at a task ${at(r.room)} and the bar never went up`);
       case 'lied': return p(`${they} said ${word(r.said)} but i saw them ${at(r.actual)}`, `${they} lied about ${word(r.said)}, they were ${at(r.actual)}`, `${they} said ${word(r.said)} and that's not true, they were ${at(r.actual)}`);
       case 'madeUp': return p(`${they} said they were with me and they weren't`, `${they} made up being with me`, `${they} used me as an alibi but wasn't with me`);
+      case 'framed': return p(`${they} said they saw me do it and thats a lie`, `${they} made up seeing me do something`, `${they} ${name ? 'is' : 'are'} making things up about me`, `${they} lied about seeing me, i never did anything`);
+      case 'confessed': return p(`${they} literally said its them`, `${they} admitted it`, `${they} told everyone it was them`, `${they} confessed`);
       case 'story': return p(`${their} story doesn't match what ${r.other} said`, ...(name ? [] : [`their story and ${r.other}'s don't add up`]), `${their} story and ${r.other}'s don't match`, `what ${they} said doesn't fit with ${r.other}'s story`);
       case 'accused': return r.saw === 'kill' ? p(`${r.by} saw ${them} kill`, `${r.by} says they saw ${them} kill`, `${r.by} literally saw ${them} do it`)
         : r.saw ? p(`${r.by} saw ${them} ${r.saw === 'vent' ? 'vent' : 'shapeshift'}`, `${r.by} says ${they} ${r.saw === 'vent' ? 'vented' : 'shapeshifted'}`)
