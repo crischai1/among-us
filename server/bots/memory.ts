@@ -60,12 +60,12 @@ export class Memory {
   roundAt = 0;
 
   /** Who is standing at a task right now, where, and since when. */
-  private readonly atTask = new Map<string, { x: number; y: number; since: number }>();
-  private bar = 0;
-  private barAt = 0;
-  private prev = new Map<number, Seen>();
-  private prevAt = 0;
-  private puffs: { x: number; y: number }[] = [];
+  protected readonly atTask = new Map<string, { x: number; y: number; since: number }>();
+  protected bar = 0;
+  protected barAt = 0;
+  protected prev = new Map<number, Seen>();
+  protected prevAt = 0;
+  protected puffs: { x: number; y: number }[] = [];
 
   /** Someone opened a vent close enough to notice. */
   puff(x: number, y: number): void {
@@ -188,7 +188,7 @@ export class Memory {
    * The oldest trick in the book: did the task bar move when they walked away
    * from that panel? (Only if the lobby shows the bar live.)
    */
-  private watchTasks(w: BotWorld, seen: Seen[], now: number): void {
+  protected watchTasks(w: BotWorld, seen: Seen[], now: number): void {
     if (w.settings.taskBarUpdates !== 'always') return;
     const bar = w.pub!.taskBar ?? 0;
     const moved = bar > this.bar + 1e-6;
@@ -214,9 +214,9 @@ export class Memory {
       return false;
     });
   }
-  private leftTask: { id: string; x: number; y: number; at: number }[] = [];
+  protected leftTask: { id: string; x: number; y: number; at: number }[] = [];
 
-  private visit(id: string, room: string, now: number): void {
+  protected visit(id: string, room: string, now: number): void {
     let t = this.trail.get(id);
     if (!t) this.trail.set(id, (t = []));
     const v = t[t.length - 1];

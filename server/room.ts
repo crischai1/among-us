@@ -10,6 +10,7 @@ import { applySettingsPatch, DEFAULT_SETTINGS, type GameSettings } from '../shar
 import { stepPlayer } from '../shared/sim/movement';
 import { ROLES, type EntTuple, type Role, type RoomState } from '../shared/types';
 import { BOT_NAMES, BotBrain } from './bots/BotBrain';
+import { atLevel } from './bots/smart/SmartBrain';
 import { Game } from './game/Game';
 import { INPUT_BURST, queueInput, takeInputs, type Input } from './game/types';
 
@@ -287,7 +288,11 @@ export class ServerRoom {
       },
       (id, msg) => this.send(id, msg),
     );
-    for (const m of players) m.bot?.begin(m.id, this.game.settings, players.length);
+    for (const m of players) {
+      if (!m.bot) continue;
+      m.bot = atLevel(m.bot, this.settings.botLevel);
+      m.bot.begin(m.id, this.game.settings, players.length);
+    }
     // Bots act once per simulation tick, so they send exactly one input per tick like a real client.
     const game = this.game;
     game.beforeTick = () => {

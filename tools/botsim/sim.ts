@@ -1,18 +1,19 @@
 import { BotBrain } from '../../server/bots/BotBrain';
 import { BOT_NAMES } from '../../server/bots/persona';
+import { atLevel } from '../../server/bots/smart/SmartBrain';
 import { Game } from '../../server/game/Game';
 import type { SPlayer } from '../../server/game/types';
 import { TICK_MS } from '../../shared/constants';
 import { dist } from '../../shared/geom';
 import type { ClientMessage } from '../../shared/protocol';
-import { DEFAULT_SETTINGS, type GameSettings, type MapId } from '../../shared/settings';
+import { DEFAULT_SETTINGS, type BotLevel, type GameSettings, type MapId } from '../../shared/settings';
 import { hasLineOfSight } from '../../shared/sim/visibility';
 import type { WinReason, Winner } from '../../shared/types';
 
 /** Which bots play each side. */
 export interface Matchup {
-  crew: string;
-  imp: string;
+  crew: BotLevel;
+  imp: BotLevel;
 }
 
 export interface SimOptions extends Matchup {
@@ -110,10 +111,10 @@ export function playGame(o: SimOptions): GameRecord {
   );
   ids.forEach((id, i) => {
     if (isIdle(id)) return;
-    const b = new BotBrain((Math.imul(o.seed, 7919) + i * 104729) >>> 0);
-    brains.set(id, b);
     const level = g.isImpostor(g.byId.get(id)!) ? o.imp : o.crew;
-    b.begin(id, { ...base, botLevel: level } as GameSettings, o.players);
+    const b = atLevel(new BotBrain((Math.imul(o.seed, 7919) + i * 104729) >>> 0), level);
+    brains.set(id, b);
+    b.begin(id, { ...base, botLevel: level }, o.players);
   });
 
   const imp = (p: SPlayer) => g.isImpostor(p);

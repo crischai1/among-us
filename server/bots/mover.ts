@@ -44,27 +44,27 @@ function angleBetween(ax: number, ay: number, bx: number, by: number): number {
  * backs off into open floor if it ever gets wedged.
  */
 export class Mover {
-  private goal: Goal | null = null;
-  private path: Vec[] | null = null;
+  protected goal: Goal | null = null;
+  protected path: Vec[] | null = null;
   /** Index of the path segment we're on (path[seg] -> path[seg + 1]). */
-  private seg = 0;
-  private plannedAt = 0;
+  protected seg = 0;
+  protected plannedAt = 0;
   /** Walked the whole path; heading straight for the goal now. */
-  private offPath = false;
-  private doorsKey = '';
-  private progressAt = 0;
-  private progressPos: Vec = { x: 0, y: 0 };
-  private stuckCount = 0;
-  private unstick: { x: number; y: number; until: number } | null = null;
-  private held: [number, number] = [0, 0];
+  protected offPath = false;
+  protected doorsKey = '';
+  protected progressAt = 0;
+  protected progressPos: Vec = { x: 0, y: 0 };
+  protected stuckCount = 0;
+  protected unstick: { x: number; y: number; until: number } | null = null;
+  protected held: [number, number] = [0, 0];
   /** Cells next to closed doors that the current path avoids (unset if it has to go through one). */
-  private blocked: Set<number> | undefined;
+  protected blocked: Set<number> | undefined;
   /** Cells next to every closed door. */
-  private doorCells: Set<number> | undefined;
+  protected doorCells: Set<number> | undefined;
   /** The last goal had no path even through closed doors. */
   unreachable = false;
 
-  constructor(private rng: () => number) {}
+  constructor(protected rng: () => number) {}
 
   get goalKey(): string | null {
     return this.goal?.key ?? null;
@@ -156,7 +156,7 @@ export class Mover {
   }
 
   /** About to walk into a closed door. */
-  private atShutDoor(g: Terrain, p: Walker, [dx, dy]: [number, number]): boolean {
+  protected atShutDoor(g: Terrain, p: Walker, [dx, dy]: [number, number]): boolean {
     if (!this.doorCells?.size || (!dx && !dy)) return false;
     const nav = navFor(g.map);
     if (this.doorCells.has(nav.cellOf(p.x, p.y))) return false;
@@ -165,7 +165,7 @@ export class Mover {
   }
 
   /** The point to aim at: as far along the path as we can walk to in a straight line. */
-  private pursuit(g: Terrain, p: Walker): Vec {
+  protected pursuit(g: Terrain, p: Walker): Vec {
     const path = this.path!;
     const last = path.length - 1;
     if (last === 0) return path[0];
@@ -198,7 +198,7 @@ export class Mover {
   }
 
   /** The point `ahead` units further down the path from segment `seg` at fraction `t`. */
-  private along(seg: number, t: number, ahead: number): Vec {
+  protected along(seg: number, t: number, ahead: number): Vec {
     const path = this.path!;
     let a = path[seg];
     let b = path[seg + 1];
@@ -218,19 +218,19 @@ export class Mover {
   }
 
   /** 8-way keys toward (vx, vy), keeping the current keys while they're still close enough. */
-  private steer(vx: number, vy: number): [number, number] {
+  protected steer(vx: number, vy: number): [number, number] {
     const [hx, hy] = this.held;
     if ((hx || hy) && Math.hypot(vx, vy) > 15 && angleBetween(hx, hy, vx, vy) < HOLD_ANGLE) return this.held;
     this.held = toInput(vx, vy);
     return this.held;
   }
 
-  private resetProgress(p: Walker, now: number): void {
+  protected resetProgress(p: Walker, now: number): void {
     this.progressAt = now;
     this.progressPos = { x: p.x, y: p.y };
   }
 
-  private plan(g: Terrain, p: Walker, now: number, doorsKey: string): void {
+  protected plan(g: Terrain, p: Walker, now: number, doorsKey: string): void {
     const nav = navFor(g.map);
     this.plannedAt = now;
     this.offPath = false;
