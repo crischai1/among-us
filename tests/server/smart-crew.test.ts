@@ -136,6 +136,24 @@ describe('sabotage', () => {
 });
 
 describe('sabotage, side by side', () => {
+  it('always gets fixed in the end, even when everyone thinks someone else will go', () => {
+    for (const map of ['skeld', 'mira', 'polus'] as const) {
+      for (const { kind } of getMap(map).def.sabotages) {
+        for (const seed of [5, 50]) {
+          const h = smartGame({ p9: 'impostor' }, ['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'], { map }, 10, seed);
+          h.run(REVEAL_MS + 8000);
+          h.g.sabotageReadyAt = 0;
+          h.g.handle('p9', { t: 'sabotage', kind }, h.g.now);
+          expect(h.g.sabotage?.kind).toBe(kind);
+          h.run(60_000, () => !h.g.sabotage || h.g.phase !== 'playing');
+          expect(h.g.phase, `${map} ${kind} ${seed}`).toBe('playing');
+          expect(h.g.sabotage, `${map} ${kind} ${seed}`).toBeNull();
+        }
+      }
+    }
+  });
+
+
   it('two at the same reactor scanner: one goes over to the other', () => {
     const h = smartGame({ p5: 'impostor' }, ['p0', 'p1'], { map: 'mira' });
     h.run(REVEAL_MS + 3000);

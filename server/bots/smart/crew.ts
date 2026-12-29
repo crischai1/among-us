@@ -189,7 +189,10 @@ export class SmartCrew extends BotBrain {
     const left = each ? s.stations.filter((id) => !done.includes(id)) : s.stations;
     if (!left.length) return false;
     const eta = (id: string) => (w.toStation(w.x, w.y, id) / w.speed) * 1000;
-    if (this.response?.key !== s.startedAt) this.response = { key: s.startedAt, joinAt: now + this.me.reaction + 200 + this.rng() * 1300, station: null, pickedAt: 0 };
+    if (this.response?.key !== s.startedAt) {
+      this.response = { key: s.startedAt, joinAt: now + this.me.reaction + 200 + this.rng() * 1300, station: null, pickedAt: 0 };
+      this.heldBack = 0;
+    }
     const r = this.response;
     const near = left.map((id) => ({ id, ms: eta(id) })).sort((a, b) => a.ms - b.ms);
     // Running out of time: drop everything.
@@ -208,10 +211,12 @@ export class SmartCrew extends BotBrain {
         // Setting off together, some lean to one panel and some to the other.
         const cost = ms + (id === was ? -1000 : 0) + (each ? (there ? 6000 : 0) + this.jitter(`side:${s.startedAt}:${id}`) * 5000 : 0);
         // Leave it to others when enough of them are closer, and see how that goes.
-        const enough = !late && id !== was && this.ahead(w, st, now) + (there ? 1 : 0) > TUNE.fixers + (w.priv!.commsDown ? 1 : 0) + this.jitter(`fix:${s.startedAt}`) * 0.5;
+        // Every time it turns out nobody did, we're less picky.
+        const enough = !late && id !== was && this.ahead(w, st, now) + (there ? 1 : 0) > TUNE.fixers + this.heldBack * 1.3 + (w.priv!.commsDown ? 1 : 0) + this.jitter(`fix:${s.startedAt}`) * 0.5;
         if (!enough && cost < best) [best, r.station] = [cost, id];
       }
       if (!r.station) {
+        this.heldBack++;
         // Give them time to get there and do it.
         r.joinAt = now + Math.max(TUNE.leave, near[0].ms + 7000) * (0.8 + this.rng() * 0.5);
         return false;
@@ -226,6 +231,9 @@ export class SmartCrew extends BotBrain {
     if (w.priv!.openStation !== st.id) this.open(st.id, { kind: 'fix', stationId: st.id, openedAt: now, nextAt: now + 700 + this.rng() * 1600 * this.me.pace, sent: false }, now);
     return true;
   }
+
+  /** Times we've left the current sabotage to others. */
+  private heldBack = 0;
 
   /** Two of us on one scanner and nobody on the other: one has to go over there. */
   protected override workTick(w: BotWorld, now: number): boolean {
