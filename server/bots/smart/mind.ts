@@ -40,6 +40,8 @@ const REASONS: [Reason['k'], RegExp][] = [
   ['lastWith', /alone with|with (?:them|him|her)\b|last (?:i|time) /i], ['only', /only one|nobody else/i], ['noAlibi', /alibi|nobody saw|never said where/i], ['wrongVote', /innocent|for nothing|was wrong/i],
   ['accused', /\b(?:thinks? (?:so|its)|said the same|was saying|literally saw|says they|saw (?:them|him|her) (?:kill|vent|do|shape))/i], ['confessed', /admitted|confessed|literally said|told everyone/i],
 ];
+/** "Who did wires", "juno did you fix the lights": talk of chores, in which "i did it" is nothing to own up to. */
+const CHORE = /\b(?:who|did|have|has|what|anyone)\b.*\b(?:tasks?|wires?|wiring|lights?|o2|reactor|comms|fix\w*|download|upload|trash|scan|card|swipe|finish\w*|doing)\b/i;
 /** How far off someone's word may be before it's a lie: people round things up. */
 const LEEWAY = 330;
 
@@ -77,6 +79,8 @@ export class SmartMind {
   private questions: Question[] = [];
   private topic: string | null = null;
   private previous: string | null = null;
+  /** When anyone last asked about a task: "i did it" right after that is no confession. */
+  private taskTalk = -Infinity;
   private lastAccuser: string | null = null;
 
   private readonly victim: string | null;
@@ -265,6 +269,8 @@ export class SmartMind {
     for (const h of all) {
       // "Elec", said by whoever found the body when everyone's asking where: that's the body.
       const heard: Heard = h.k === 'self' && h.room && from === this.caller && this.report && !this.bodyRoom ? { k: 'body', room: h.room } : h;
+      if (heard.k === 'askTask' || CHORE.test(text)) this.taskTalk = now;
+      if (heard.k === 'confess' && now - this.taskTalk < 20_000 && !/kill|imp|murder|\bme\b/i.test(text)) continue;
       if (!own) this.take(from, heard, now);
       if ('who' in heard && heard.who && !this.dead(heard.who)) this.topic = heard.who;
       if (heard.k === 'accuse' || heard.k === 'vote') for (const [k, said] of REASONS) if (said.test(text)) this.told.set(heard.who, (this.told.get(heard.who) ?? new Set()).add(k));

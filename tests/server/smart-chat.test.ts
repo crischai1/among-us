@@ -35,6 +35,12 @@ const say = (h: Heard[]) => h.map(short).sort().join('; ');
 /** What a person would take from a line. `topic`/`prev`: who the talk was about and who spoke before. */
 type Row = [line: string, want: string, at?: { topic?: string; prev?: string; by?: string; map?: MapId; victim?: string | null }];
 const HEAR: Record<string, Row[]> = {
+  'asking someone by name, with no question mark': [
+    // Read as someone saying they saw it, these would get an innocent player thrown out.
+    ['red did you kill white', 'askWhy red', { prev: 'green' }], ['red did u vent', 'askWhy red', { prev: 'green' }], ['red are you the imposter', 'askWhy red', { prev: 'green' }], ['red did he vent', 'askWhy red'],
+    ['has red vented', 'askWhy red'], ['red did you do the wires', 'askTask red', { prev: 'green' }], ['red were you in o2', 'askWhere red', { prev: 'green' }], ['red did you see green', 'askSaw green', { prev: 'blue' }],
+    ['red you vented', 'accuse red vent', { prev: 'green' }], ['did you vent red', 'askWhy red', { prev: 'green' }],
+  ],
   accusations: [
     ['red sus', 'accuse red'], ['its red', 'accuse red'], ["it's red!!", 'accuse red'], ['red is sus af', 'accuse red'], ['RED SUS VOTE RED', 'accuse red; vote red'], ['i think its red', 'accuse red'],
     ['maybe blue', 'accuse blue'], ['could be blue', 'accuse blue'], ['could be', ''], ['prob green tbh', 'accuse green'], ['kinda sus of pink ngl', 'accuse pink'], ['red', 'accuse red'],

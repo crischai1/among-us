@@ -123,6 +123,36 @@ describe('smart crewmates in a meeting', () => {
     expect(['p0', 'p1'].map((id) => h.p(id).vote)).not.toContain('p5');
   });
 
+  it('take a confession seriously, and let a joke be taken back', () => {
+    const h = meeting({ bots: ['p0'], caller: 'p2' });
+    const before = odds(h, 'p0', 'p1');
+    h.say('p1', 'ok fine im the impostor');
+    h.run(100);
+    const owned = odds(h, 'p0', 'p1');
+    expect(owned).toBeGreaterThan(before * 2);
+    h.say('p1', 'jk');
+    h.run(100);
+    expect(odds(h, 'p0', 'p1')).toBeLessThan(owned);
+    // Whereas this is only about a task.
+    const other = odds(h, 'p0', 'p3');
+    h.say('p2', 'who fixed the lights');
+    h.say('p3', 'yeah i did it');
+    h.run(100);
+    expect(odds(h, 'p0', 'p3')).toBeLessThan(other * 1.3);
+  });
+
+  it('drop an accusation when whoever made it takes it back', () => {
+    const h = meeting({ bots: ['p0'], caller: 'p2' });
+    const before = odds(h, 'p0', 'p1');
+    h.say('p3', 'i saw nova vent in admin');
+    h.run(100);
+    const accused = odds(h, 'p0', 'p1');
+    expect(accused).toBeGreaterThan(before * 1.5);
+    h.say('p3', 'wait nvm it wasnt nova');
+    h.run(100);
+    expect(odds(h, 'p0', 'p1')).toBeLessThan((accused + before) / 2);
+  });
+
   it("believe one engineer who was seen in a vent, but not two when there's only one", () => {
     const h = meeting({ bots: ['p0'], n: 8, caller: 'p2', settings: { engineerCount: 1, engineerChance: 100 } });
     const mem = h.brain('p0').mem;

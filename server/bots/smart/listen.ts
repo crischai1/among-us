@@ -151,6 +151,7 @@ const NOT = '(?:not|isnt|wasnt|dont|doesnt|didnt|cant|couldnt|never|havent|wont|
 
 /** Whole expressions, once single words are sorted out. */
 const PHRASES: [RegExp, string | ((...m: string[]) => string)][] = [
+  [/^ ((?:(?:and|so|but|wait|ok) )?(?:@\w+ )?)(?:has|have) (@\w+|you|he|anyone) (?=(?:vent|kill|fake|shift)(?: |$))/, ' $1did $2 '],
   [/ (did|do|does|was|were|is|can|could|would|has|have|will|had) not (?=[a-z@#%])/g, (_, v) => ` ${{ were: 'wasnt', has: 'havent', had: 'havent', can: 'cant', will: 'wont' }[v] ?? `${v}nt`} `],
   [/ were (?=(?:is|was|were|you|did|the) (?:you|he|@\S+|was|everyone|body|it)\b)/g, ' where '],
   [/ (that|this|dat|the) (guy|dude|person|kid|man|one|player|mf|fool) /g, ' he '],
@@ -749,7 +750,9 @@ class Ear {
     // Talking to someone: "red where were you", "where were you red", or whoever spoke last.
     if (t.includes('you') || t.includes('your')) {
       const at = t.indexOf('you');
-      if (isWho(t[0]) && !VERBS.has(t[1]) && t[1] !== 'and' && t[1] !== 'or') {
+      // "Red did you vent" is asking Red, with or without a question mark.
+      const asked = t[2] === 'you' && /^(?:did|didnt|do|does|dont|is|are|am|was|were|have|has|can|could|will|would|BE)$/.test(t[1] ?? '');
+      if (isWho(t[0]) && (asked || !VERBS.has(t[1])) && t[1] !== 'and' && t[1] !== 'or') {
         this.you = Number(t[0].slice(1));
         t = t.slice(1);
       } else if (t.length > 2 && isWho(t[t.length - 1]) && !OPEN.has(t[t.length - 2])) {
@@ -760,7 +763,8 @@ class Ear {
       if (this.you !== -1) t = t.map((w) => (w === 'you' ? (this.you < 0 ? '@x' : `@${this.you}`) : w));
     }
     const toYou = p.t.includes('you') || p.t.includes('your');
-    let x = ` ${t.join(' ')} `;
+    // "Red did he vent": the same as "did red vent".
+    let x = ` ${t.join(' ')} `.replace(/^ (@\w+) (did|is|was|has|have) \1 /, ' $2 $1 ');
     const has = (re: RegExp) => re.test(x);
     const who = this.people(x);
     if (has(/ thought /) && who.length === 1) this.about(who[0]);
