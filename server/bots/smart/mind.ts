@@ -266,10 +266,10 @@ export class SmartMind {
     this.spoke.set(from, (this.spoke.get(from) ?? 0) + 1);
     const own = from === w.selfId;
     const all = understand(text, from, { players: w.pub!.players, rooms: w.map.def.rooms, victim: this.victim, topic: this.topic, previous: this.previous });
+    if (CHORE.test(text) || all.some((h) => h.k === 'askTask')) this.taskTalk = now;
     for (const h of all) {
       // "Elec", said by whoever found the body when everyone's asking where: that's the body.
       const heard: Heard = h.k === 'self' && h.room && from === this.caller && this.report && !this.bodyRoom ? { k: 'body', room: h.room } : h;
-      if (heard.k === 'askTask' || CHORE.test(text)) this.taskTalk = now;
       if (heard.k === 'confess' && now - this.taskTalk < 20_000 && !/kill|imp|murder|\bme\b/i.test(text)) continue;
       if (!own) this.take(from, heard, now);
       if ('who' in heard && heard.who && !this.dead(heard.who)) this.topic = heard.who;
