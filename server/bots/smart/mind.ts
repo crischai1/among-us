@@ -52,6 +52,8 @@ export class SmartMind {
   /** Where people say they were. */
   private readonly claims = new Map<string, { room: string; at: number }>();
   private readonly placed: Placed[] = [];
+  /** ...and where others say they weren't. */
+  private readonly denied: Placed[] = [];
   /** Accused -> who says so, and what they claim to have seen. */
   private readonly pointed = new Map<string, Map<string, 'kill' | 'vent' | 'shift' | 'fake' | null>>();
   private readonly cleared = new Map<string, Set<string>>();
@@ -189,6 +191,11 @@ export class SmartMind {
       this.clashes.push({ a: p.by, b: p.who });
       this.book.clash(p.by, p.who);
     }
+    for (const d of this.denied) {
+      if (this.claims.get(d.who)?.room !== d.room || this.clashes.some((c) => c.a === d.by && c.b === d.who)) continue;
+      this.clashes.push({ a: d.by, b: d.who });
+      this.book.clash(d.by, d.who);
+    }
   }
 
   // ---- listening ----
@@ -251,15 +258,18 @@ export class SmartMind {
       case 'notWith':
         if (h.who !== self && !w.impostor) book.clash(from, h.who);
         break;
+      case 'notIn':
+        if (h.who !== self) this.denied.push({ by: from, who: h.who, room: h.room });
+        break;
+      case 'either':
+        if (h.of.includes(self) && this.defended < 1) this.pointed.set(self, (this.pointed.get(self) ?? new Map()).set(from, null));
+        else book.testify({ by: from, heard: h }, (id) => this.dead(id));
+        break;
       case 'together':
-        for (const who of [h.a, h.b]) if (h.room && who !== self) this.placed.push({ by: from, who, room: h.room });
+        for (const who of [h.a, h.b]) if (h.room) this.sawThere(from, who, h.room);
         break;
       case 'saw':
-        if (h.who !== self) this.placed.push({ by: from, who: h.who, room: h.room });
-        if (h.who !== self && h.room === this.bodyRoom && !w.impostor && !this.dead(h.who)) {
-          // Puts someone at the scene: true if they're honest, a frame-up if they aren't.
-          book.judge.note(`put:${this.startedAt}:${from}:${h.who}`, (imp) => (imp(from) ? 0.9 : imp(h.who) ? 1 : 0.65));
-        }
+        this.sawThere(from, h.who, h.room);
         break;
       case 'body':
         this.setBody(h.room);
@@ -289,6 +299,11 @@ export class SmartMind {
       case 'askSaw':
         if (h.who && h.who !== self) ask('saw', h.who);
         else if (h.who === self) ask('where', null);
+        else if (h.room) {
+          // "Who was near elec?" Whoever saw somebody there speaks up.
+          const there = this.mem.seenIn(h.room, this.startedAt - 40_000, self).find((id) => !this.dead(id) && !w.isMate(id));
+          if (there && !(w.impostor && this.ctx.killRooms.includes(h.room))) ask('saw', there);
+        }
         else if (this.roll(`saw:${this.chat.length}`, 0.3)) ask('saw', null);
         break;
       case 'askTask':
@@ -307,6 +322,14 @@ export class SmartMind {
         break;
       default:
     }
+  }
+
+  /** Someone says they saw a player in a room. */
+  private sawThere(from: string, who: string, room: string): void {
+    if (who === this.w.selfId) return;
+    this.placed.push({ by: from, who, room });
+    // Puts them at the scene: true if the speaker's honest, a frame-up if not.
+    if (room === this.bodyRoom && !this.w.impostor && !this.dead(who)) this.book.judge.note(`put:${this.startedAt}:${from}:${who}`, (imp) => (imp(from) ? 0.9 : imp(who) ? 1 : 0.65));
   }
 
   /** Were they really near us at some point lately (in the room they say, if they say)? */

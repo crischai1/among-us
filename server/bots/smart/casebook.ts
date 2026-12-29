@@ -277,6 +277,11 @@ export class Casebook {
         // Together the whole time: it clears both, or neither.
         judge.note(key('with', h.who), (imp) => (imp(by) ? (imp(h.who) ? 1 : 0.75) : imp(h.who) ? 0.45 : 1));
         return;
+      case 'either': {
+        const of = h.of.filter((id) => judge.ids.includes(id) && !dead(id));
+        if (of.length > 1) judge.note(key('either', of.join('+')), (imp) => (imp(by) ? 0.9 : of.some(imp) ? 1 : 0.7));
+        return;
+      }
       default:
     }
   }
