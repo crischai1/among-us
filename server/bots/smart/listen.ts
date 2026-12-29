@@ -165,6 +165,8 @@ const PHRASES: [RegExp, string | ((...m: string[]) => string)][] = [
   [/ (@\w+|me) (?=@\w+ (?:@\w+ )*(and|or) (?:@\w+|me|i) )/g, ' $1 $2 '], [/ (?:less|least|barely|hardly) (?=sus|lying)/g, ' not '], [/ according to (@\w+) ,?/g, ' $1 said '],
   [/ nowhere (?:near|close to|around) /g, ' never near '],
   // Taking it back, and putting it right.
+  [/ (everyone|all|nobody|anyone) but(?: for)? (?=@|he |me )/g, ' $1 except '], [/ i (?:had|have) (@\w+|he) (?:as|down as|for) (?:the )?(?:sus|imp|it) (?=but )/g, ' i thought $1 '],
+  [/ i (?:just )?(?:change|changed|changing) my mind(?: about (?=@))?(?= )/g, ' TAKEBACK'], [/ i (?:got|get|mixed|mix|confused) (?:(?:them|he|you|those|both|the|two|names|colou?rs|people|it) ){0,3}(?:mixed up|up|confused|mixed) /g, ' TAKEBACK '],
   [/ that (?:is|was) me (?!who)/g, ' , '], [/ (?:i am )?(?:so )?sorry (@\w+) ,? ?(?=i |you |it (?:is|was)|that )/g, ' $1 , '],
   [/ (?:not|you|no|he|nobody|@\w+)(?: (?:is|are|just))* (?:kidding|joking|trolling) /g, ' '], [/ no (?:jokes?|joking|kidding) /g, ' '], [/(?<! be| stop| keep| always| is) (?:i am |i was )?(?:just )?(?:jk|jkjk|kidding|joking|trolling|messing (?:around|with you)|(?:it|that|this) (?:was|is) (?:just |all )?a (?:joke|prank)) /g, ' TAKEBACK '],
   [/ (?:nvm|nvmd|nevermind|never mind|false alarm|(?:scratch|ignore|disregard|forget) (?:it|that|this|me|what i said)|i take (?:it |that |this )?back(?: what i said)?) /g, ' TAKEBACK '],
@@ -172,7 +174,7 @@ const PHRASES: [RegExp, string | ((...m: string[]) => string)][] = [
   [/ maybe (?:it isnt|it wasnt|not) (?=@|he )/g, ' TAKEBACK it isnt '], [/ maybe not (?=[,.]|$)/g, ' TAKEBACK '], [/ (?:sorry|my bad|my mistake|my fault|mb|oops) (?:, )?(?=(?:it isnt|it wasnt|not|wasnt) )/g, ' TAKEBACK '],
   [/ (?:made|making|makes|make)(?: (?:it|that|this|things|stuff|everything|all|shit|lies))* up /g, ' lying '], [/ (?:except|besides|other than|apart from|minus|excluding)(?: for)? (?=@|he |me )/g, ' except '],
   [/ (@\w+|he) was (?:the )?(?:last|only) (?:(?:one|person|player) )?to (?:saw|be with|be near|talk to) (@\w+|he) (?:alive )?/g, ' $1 was with $2 '],
-  [/ i was (?:gonna|going to|about to) (?:said|vote) (@\w+|he) (?=but )/g, ' i thought $1 '], [/^ (?:(?:yes|ok|okay|fine|alright|damn|well) )*(?:you|everyone)(?: guys)? (?:got|caught) me (?=[,.]|$)/, ' CONFESS '], [/ (?:caught|catch) /g, ' saw '],
+  [/ i was (?:gonna|going to|about to) (?:said|vote) (@\w+|he) (?=but )/g, ' i thought $1 '], [/^ (?:(?:yes|ok|okay|fine|alright|damn|well|gg|ggs|lol|wow|dang) )*(?:you|everyone)(?: guys)? (?:got|caught) me (?=[,.]|$)/, ' CONFESS '], [/ (?:caught|catch) /g, ' saw '],
   // Not knowing.
   [/ (?:i |have |got |has |do |honestly )*(?:dunno|(?:dont|didnt) (?:really |even )?know|no (?:idea|clue|info)|not (?:too |really |100 |so |that )?(?:know|certain)|unsure|couldnt (?:said|tell)(?: you)?|need more info)(?= )/g, ' DUNNO'],
   // Asking for reasons.
@@ -587,7 +589,9 @@ class Ear {
           this.you = w;
           this.about(w);
         }
-        if (all.every(nameOnly)) this.accuse(w, null);
+        // "Not red, blue"
+        const other = !next && all[i - 1]?.t.length === 2 && /^(?:not|ITSNOT) @\d+$/.test(all[i - 1].t.join(' '));
+        if (other || all.every(nameOnly)) this.accuse(w, null);
         return;
       }
       this.only = all.length === 1;
@@ -727,10 +731,11 @@ class Ear {
   }
   /** Gives themselves up: "im the impostor", "i killed him", "it was me", "vote me". */
   private confesses(p: Part, x: string, next: Part | undefined): boolean {
-    if (p.q || next?.link === 'if' || next?.t.some((w) => /^(?:lose|win|saw|regret|false)$/.test(w)) || / (?:not|didnt|dont|never|wasnt|isnt|would|could|if|thought|think|apparently|suddenly|why|who|said|cant|almost|nearly) /.test(x)) return false;
+    if (p.q || next?.link === 'if' || p.link === 'if' || next?.t.some((w) => /^(?:lose|win|saw|regret|false)$/.test(w)) || / (?:not|didnt|dont|never|wasnt|isnt|would|could|if|thought|think|apparently|suddenly|why|who|said|cant|almost|nearly) /.test(x)) return false;
     const start = '^(?: (?:and|but|so|yes|fine|alright|then|well|honestly|because))*';
-    return / CONFESS /.test(x) || new RegExp(`${start} (?:i am|me) imp `).test(x) || new RegExp(`${start} i (?:did )?kill (?:(?:@\\w+|he|someone|everyone|you|them|in|and|#\\w+) |$)`).test(x) || new RegExp(`${start} i (?:(?:did|done) it|admit(?: it)?) $`).test(x)
-      || (new RegExp(`${start} ITS me $`).test(x) && next?.t[0] !== 'who') || new RegExp(`${start}(?: (?:just|go|ahead|lets|you (?:can|should|guys can)))* vote me(?: (?:out|off|then|now|first|please))* $`).test(x);
+    const rest = '(?: (?:out|off|then|now|first|please|already|whatever|idc|so|what|ok|happy|dont|care|i|fast|lol|gg))* $';
+    return / CONFESS /.test(x) || new RegExp(`${start} (?:i am|me) imp `).test(x) || new RegExp(`${start} i (?:did )?kill (?:(?:@\\w+|he|someone|everyone|you|them|in|and|#\\w+) |$)`).test(x) || new RegExp(`${start} i (?:(?:did|done) it|admit(?: it)?)${rest}`).test(x)
+      || (new RegExp(`${start} ITS me $`).test(x) && next?.t[0] !== 'who') || new RegExp(`${start}(?: (?:just|go|ahead|lets|you (?:can|should|guys can)))* vote me${rest}`).test(x);
   }
 
   private part(p: Part, next?: Part): void {
@@ -1147,6 +1152,8 @@ class Ear {
 
     // ---- "it's red", "not red" ----
     const names = '((?:@\\d+ (?:(?:and|or|,) )?)+)';
+    const instead = /^ (?:not|ITSNOT) @(\d+) @(\d+) $/.exec(x);
+    if (instead) return this.clear(Number(instead[1])), this.accuse(Number(instead[2]), null);
     const mixed = new RegExp(`^(?: (?:ITS|BE|so|and))* ${names}(?:is )?not (?:ITS )?${names}$`).exec(x);
     if (mixed) {
       this.people(mixed[1]).forEach((i) => this.accuse(i, null));
