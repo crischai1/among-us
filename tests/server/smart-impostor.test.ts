@@ -271,6 +271,32 @@ describe('smart impostors', () => {
     expect(both).toBeGreaterThanOrEqual(4);
   });
 
+  it("don't twitch when a chance comes and goes with every step", () => {
+    const h = setup({ p0: 'impostor' }, ['p0']);
+    h.run(REVEAL_MS + 200);
+    for (const id of ['p2', 'p3', 'p4', 'p5', 'p6', 'p7']) h.pins.set(id, near('navigation', 0));
+    h.pins.set('p1', near('storage', 0));
+    h.pins.set('p0', near('storage', -60));
+    h.p('p0').killReadyAt = 0;
+    h.g.markPriv('p0');
+    h.g.sabotageReadyAt = Infinity;
+    const imp = (h.brains.get('p0') as unknown as { impostor: { readyAt: number; strike: object | null; exposure: () => number; chance: () => boolean } }).impostor;
+    imp.readyAt = 0;
+    let flip = 0;
+    imp.exposure = () => (flip ? 0 : 3);
+    imp.chance = () => false;
+    let starts = 0;
+    let was: object | null = null;
+    h.run(6000, () => {
+      flip ^= 1;
+      if (imp.strike && !was) starts++;
+      was = imp.strike;
+      return false;
+    });
+    expect(starts).toBeGreaterThan(0);
+    expect(starts).toBeLessThanOrEqual(7);
+  });
+
   it("don't hang around the body", () => {
     for (let i = 0; i < 6; i++) {
       const h = setup({ p0: 'impostor' }, ['p0'], {}, 8, 60 + i);

@@ -118,8 +118,15 @@ export class SmartImpostor extends ImpostorPlay {
     }
     // Two on two won't come back, so it doesn't wait for the nerves to settle.
     if (mate && now < this.readyAt && crew.length === 2 && crew.some((c, i) => this.together(c, [crew[1 - i]], seen, now))) this.readyAt = now;
-    return super.tryKill(seen, now);
+    if (now < this.balkUntil) return false;
+    const was = this.strike;
+    if (super.tryKill(seen, now)) return true;
+    // One step closer and it's no good after all: let it go for now, or we'd
+    // step back, think again, and stand there twitching.
+    if (was) this.balkUntil = now + 900 + this.b.rng() * 900;
+    return false;
   }
+  private balkUntil = 0;
 
   /** A partner's kill is lying right there. */
   private loose(now: number): boolean {
