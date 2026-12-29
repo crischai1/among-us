@@ -154,6 +154,22 @@ describe('sabotage, side by side', () => {
   });
 
 
+  it("someone far away goes in the end when the people who are closer don't", () => {
+    const h = smartGame({ p9: 'impostor' }, ['p0'], {}, 10);
+    h.run(REVEAL_MS + 100);
+    for (let i = 1; i < 10; i++) h.pins.set(`p${i}`, spot('cafeteria'));
+    const st = h.g.map.stations.get('align:upperEngine')!;
+    h.p('p0').tasks = [{ ...h.p('p0').tasks[0], type: 'align', stations: [st.id], step: 0, done: false, params: {} }];
+    h.g.markPriv('p0');
+    h.put('p0', st.x + 170, st.y);
+    h.brain('p0').mem.susOf = () => -60;
+    h.run(300);
+    h.g.sabotageReadyAt = 0;
+    h.g.handle('p9', { t: 'sabotage', kind: 'comms' }, h.g.now);
+    h.run(100_000, () => !h.g.sabotage);
+    expect(h.g.sabotage).toBeNull();
+  });
+
   it('two at the same reactor scanner: one goes over to the other', () => {
     const h = smartGame({ p5: 'impostor' }, ['p0', 'p1'], { map: 'mira' });
     h.run(REVEAL_MS + 3000);
