@@ -1,4 +1,5 @@
 import { COLORS } from '../../../shared/colors';
+import { MAX_CHAT_LENGTH } from '../../../shared/constants';
 import type { Listener } from '../listen';
 
 /** What a smart bot gets out of a line of chat, whoever (person or bot) typed it. Ids, never names. */
@@ -343,7 +344,7 @@ const AFTER_NAME = new Set('is was sus vented killed did said isnt wasnt has fak
 
 /** Words, slang and typos to tokens, with one space between and around them. */
 function tokens(raw: string, lex: Lexicon): string {
-  const text = raw.slice(0, 400).normalize('NFKD').replace(/\p{M}+/gu, '').replace(/['’‘`´]/g, '').replace(/\+\s?1\b/g, ' plusone ').replace(/^\s*\^+\s*/, ' plusone ').replace(/\b[wW]\//g, ' with ').replace(/[-=]+>|→/g, ' then ').replace(/[&+]/g, ' and ')
+  const text = raw.normalize('NFKD').replace(/\p{M}+/gu, '').slice(0, MAX_CHAT_LENGTH + 20).replace(/['’‘`´]/g, '').replace(/\+\s?1\b/g, ' plusone ').replace(/^\s*\^+\s*/, ' plusone ').replace(/\b[wW]\//g, ' with ').replace(/[-=]+>|→/g, ' then ').replace(/[&+]/g, ' and ')
     .replace(/(\p{L})\s*\/\s*(\p{L})/gu, '$1 or $2').replace(/\s[-–—]+\s|[()\n:;*"“”]+|\.{2,}|…/g, ' , ');
   const words: string[] = (text.match(/[\p{L}\p{N}]+|[?!.,]+/gu) ?? []).slice(0, 70);
   const shouting = !/[a-z]/.test(raw);
@@ -456,10 +457,11 @@ function parts(s: string): Part[] {
 const YES = new Set('yes true same real THIS SENSE valid'.split(' '));
 const NO = new Set('no false cap lie NOWAY NOTTRUE'.split(' '));
 const GLUE = new Set('ITS it is i what said think so and , . that'.split(' '));
-const ALONE_YES = /^(?:(?:fr|real|this|right|definitely|def|100|deadass|ong|totally|literally|obviously|exactly|ya|word|ikr|deff|clearly) ?)+$/;
+const ALONE_YES = new Set('fr frfr real this right definitely def 100 deadass ong totally literally obviously exactly ya word ikr deff clearly'.split(' '));
 /** "Yes", "that's true" on its own, or "nah". */
 function reaction(raw: string, s: string): 'agree' | 'disagree' | null {
-  if (ALONE_YES.test(flat(raw).replace(/[^\p{L}\p{N}]+/gu, ' ').trim())) return 'agree';
+  const words = split(raw).map(flat);
+  if (words.length && words.every((w) => ALONE_YES.has(w))) return 'agree';
   const t = s.trim().split(' ').filter((w) => w && !FILLER.has(w) && w !== '?');
   if (!t.length) return null;
   const only = (set: Set<string>) => t.some((w) => set.has(w)) && t.every((w) => set.has(w) || GLUE.has(w));
@@ -469,6 +471,8 @@ function reaction(raw: string, s: string): 'agree' | 'disagree' | null {
 /** Pick the meaning out of one chat message. */
 export function understand(raw: string, speaker: string, l: SmartListener): Heard[] {
   if (typeof raw !== 'string' || !raw.trim()) return [];
+  // The game cuts messages off at 200. Nothing past that is read, whoever calls this.
+  raw = raw.slice(0, MAX_CHAT_LENGTH);
   const lex = lexicon(l);
   const index = (id: string | null) => (id === null ? -1 : l.players.findIndex((p) => p.id === id));
   const me = index(speaker);
@@ -506,7 +510,7 @@ class Ear {
     let s = line;
     // "Yeah, it's red": backs up the last speaker as well as saying something.
     let lead: 'agree' | 'disagree' | null = null;
-    const yes = /^ (?:(?:oh|ok|okay|well|lol|i can|can|i|@\w+|he) )*(?:yes|true|same)(?: [,.])? (?!story)/.exec(s);
+    const yes = /^ (?:(?:oh|ok|okay|well|lol|can|i|@\w+|he) )*(?:yes|true|same)(?: [,.])? (?!story)/.exec(s);
     const no = /^ (?:(?:oh|ok|okay|well|lol|what \?|@\w+) )*(?:no|false|cap|NOWAY|NOTTRUE|lie|ITS lie)(?: [,.] | (?=@|ITS|i |he |we |you |me |#))/.exec(s);
     if (yes || no) {
       lead = yes ? 'agree' : 'disagree';
@@ -883,7 +887,7 @@ class Ear {
     if (has(/ found /) && !rooms.length && this.room && !p.fresh && !has(NEG) && (has(/ body /) || who[0] === this.victim)) return this.add({ k: 'body', room: this.room });
 
     // ---- one of two ----
-    const or = has(/@\d+ (?:and @\d+ )*or @/) || has(/ (?:either|between) .*@.* and @/) || has(/ one of .*@.*(?:and|or) @/);
+    const or = has(/@\d+ (?:and @\d+ )*or @/) || /@\d+ (?:and|or) @/.test(x.slice(Math.max(0, x.search(/ (?:either|between|one of) /)))) && has(/ (?:either|between|one of) /);
     if (has(/ one of /) && who.length > 1 && !has(NEG)) return this.either(who);
     if (or && !has(NEG) && !has(/ (?:with|saw|safe) /)) return this.either(who);
     if (has(/ (?:one of|between|either|both of) /) && who.length < 2 && !rooms.length) return;
@@ -912,7 +916,7 @@ class Ear {
     }
 
     // ---- with me ----
-    if (has(/ with (?:me|us) /) || has(/ (?:i|we|me) .*with (?:@|someone)/) || /^(?: (?:was|just|and|alone|in|at|near|to|from|went|going|left|my|scan|#\d+|\w+ing|%\d+))* with @/.test(x) && this.subject !== null && typeof this.subject !== 'number' || has(/^(?: (?:just|was|ITS|only))* with @/)) {
+    if (has(/ with (?:me|us) /) || has(/ (?:i|we|me) .*with (?:@|someone)/) || /^(?: (?:was|just|and|alone|in|at|near|to|from|went|left|my|scan|#\d+|\w+ing|%\d+))* with @/.test(x) && this.subject !== null && typeof this.subject !== 'number' || has(/^(?: (?:just|was|ITS|only))* with @/)) {
       const other = has(/ with (?:me|us) /) ? who : this.people(x.slice(x.indexOf(' with ')));
       if (!iSaw) {
         if (has(NEG)) {
