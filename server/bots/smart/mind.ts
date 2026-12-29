@@ -239,7 +239,7 @@ export class SmartMind {
       case 'with':
         if (h.room) this.check(from, h.room);
         if (h.who === self) {
-          if (!w.impostor && !this.wereWith(from)) {
+          if (!w.impostor && !this.wereWith(from, h.room ?? null)) {
             this.notWithMe.add(from);
             book.against(`notwithme:${from}`, from, 7, { k: 'madeUp' });
           }
@@ -309,12 +309,14 @@ export class SmartMind {
     }
   }
 
-  /** Were they really near us at some point in the last stretch? */
-  private wereWith(id: string): boolean {
+  /** Were they really near us at some point lately (in the room they say, if they say)? */
+  private wereWith(id: string, room: string | null): boolean {
     const mine = this.mem.track.get(this.w.selfId) ?? [];
+    // Everyone is with everyone at the start of a round. That's no alibi.
+    const since = Math.max(this.startedAt - (room ? 60_000 : 30_000), this.mem.roundAt + 6000);
     return (this.mem.track.get(id) ?? []).some((f) => {
-      if (this.startedAt - f.at > 40_000) return false;
-      const at = mine.find((m) => Math.abs(m.at - f.at) < 1500);
+      if (f.at < since) return false;
+      const at = mine.find((m) => Math.abs(m.at - f.at) < 1500 && (!room || m.room === room || f.room === room));
       return !!at && Math.hypot(at.x - f.x, at.y - f.y) < 330;
     });
   }

@@ -16,6 +16,9 @@ const arg = (name: string, d: string) => {
 };
 const bins = Array.from({ length: 10 }, () => ({ n: 0, sum: 0, yes: 0 }));
 const kinds = new Map<string, { imp: number; crew: number; w: number }>();
+const steps = [0.05, 0.3, 0.7, 0.95, 1.05, 1.5, 2, 3, 9];
+const chances = steps.map(() => ({ imp: 0, crew: 0 }));
+const counted = new WeakSet<object>();
 let loss = 0;
 let count = 0;
 let base = 0;
@@ -37,6 +40,15 @@ for (let i = 0; i < Number(arg('games', '15')); i++) {
           if (v && v !== 'skip') {
             votes++;
             if (g.isImpostor(g.byId.get(v)!)) right++;
+          }
+          for (const c of book.cases) {
+            if (counted.has(c)) continue;
+            counted.add(c);
+            for (const p of living) {
+              const b = chances[steps.findIndex((s) => (c.chance.get(p.id) ?? 1) <= s)];
+              if (g.isImpostor(p)) b.imp++;
+              else b.crew++;
+            }
           }
           for (const p of living) {
             const q = Math.min(0.995, Math.max(0.005, book.p(p.id)));
@@ -70,5 +82,8 @@ console.log(`log loss ${(loss / count).toFixed(4)} (knowing only the numbers: ${
 console.log('said      happened   n');
 for (const b of bins) if (b.n) console.log(`${((100 * b.sum) / b.n).toFixed(0).padStart(3)}%  ->  ${((100 * b.yes) / b.n).toFixed(0).padStart(3)}%   ${b.n}`);
 const [ti, tc] = [bins.reduce((s, b) => s + b.yes, 0), bins.reduce((s, b) => s + b.n - b.yes, 0)];
+const [ci, cc] = [chances.reduce((s, b) => s + b.imp, 0), chances.reduce((s, b) => s + b.crew, 0)];
+console.log('chance of having done it (from who was seen where): impostors against crewmates');
+chances.forEach((b, i) => console.log(`up to ${String(steps[i]).padEnd(5)} ${(((b.imp + 0.5) / ci) / ((b.crew + 0.5) / cc)).toFixed(2).padStart(6)}   (${b.imp} impostors, ${b.crew} crew)`));
 console.log('evidence against (or for) someone: how many times likelier for an impostor than for a crewmate');
 for (const [k, v] of [...kinds].sort()) console.log(`${k.padEnd(16)} ${(((v.imp + 0.5) / ti) / ((v.crew + 0.5) / tc)).toFixed(2).padStart(6)}   (${v.imp} impostors, ${v.crew} crew)`);

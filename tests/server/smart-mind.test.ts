@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+import { REVEAL_MS } from '../../shared/constants';
+import type { Role } from '../../shared/types';
+import { smartGame, spot } from './botHarness';
+
+type H = ReturnType<typeof smartGame>;
+const odds = (h: H, bot: string, about: string) => h.brain(bot).book!.p(about);
+
+/** Everyone in place for a while, then a body turns up (or the button is pressed). */
+function meeting(o: { bots: string[]; roles?: Record<string, Role>; at?: Record<string, string>; kill?: [killer: string, victim: string]; caller: string; n?: number; settings?: Parameters<typeof smartGame>[2]; seed?: number }) {
+  const h = smartGame(o.roles ?? { p5: 'impostor' }, o.bots, o.settings, o.n, o.seed);
+  h.run(REVEAL_MS + 200);
+  h.g.sabotageReadyAt = Infinity;
+  for (const p of h.g.players) h.pins.set(p.id, spot(o.at?.[p.id] ?? 'cafeteria', 40 * (p.idx % 3) - 40, 40 + 25 * Math.floor(p.idx / 3)));
+  h.run(14_000);
+  if (o.kill) {
+    const [k, v] = o.kill;
+    h.put(k, h.p(v).x, h.p(v).y);
+    h.g.handle(k, { t: 'kill', target: h.p(v).eid }, h.g.now);
+    h.run(3000);
+  }
+  if (h.g.phase !== 'meeting') h.g.startMeeting(o.kill ? 'report' : 'emergency', h.p(o.caller), o.kill ? h.p(o.kill[1]).color : null);
+  h.pins.clear();
+  h.run(3300);
+  return h;
+}
+
+describe('smart crewmates in a meeting', () => {
+  it('clear whoever they were watching when it happened, and look at the rest', () => {
+    // Pip and Nova sit in Navigation together; Echo dies in Electrical, far away.
+    const h = meeting({ bots: ['p0'], at: { p0: 'navigation', p1: 'navigation', p4: 'electrical', p5: 'electrical' }, kill: ['p5', 'p4'], caller: 'p2' });
+    h.say('p2', 'body in electrical');
+    h.run(200);
+    expect(h.brain('p0').book!.couldnt('p1', 'p4')).toBe(true);
+    expect(odds(h, 'p0', 'p1')).toBeLessThan(0.05);
+    expect(odds(h, 'p0', 'p5')).toBeGreaterThan(odds(h, 'p0', 'p1') * 3);
+  });
+
+  it('stand up for someone they were with when that person is accused', () => {
+    const h = meeting({ bots: ['p0'], at: { p0: 'navigation', p1: 'navigation', p4: 'electrical', p5: 'electrical' }, kill: ['p5', 'p4'], caller: 'p2' });
+    h.say('p2', 'body in electrical, its nova');
+    h.run(14_000);
+    expect(h.lines('p0').some((t) => /nova/i.test(t) && /navigation|nav/i.test(t)), h.lines('p0').join(' | ')).toBe(true);
+  });
+
+  it('believe a witness over the one they saw, but remember who swore to something false', () => {
+    const h = meeting({ bots: ['p0'], caller: 'p1' });
+    h.say('p1', 'i saw rex vent in admin');
+    h.run(100);
+    expect(odds(h, 'p0', 'p2')).toBeGreaterThan(0.6);
+    expect(odds(h, 'p0', 'p1')).toBeLessThan(0.4);
+    h.mind('p0').learn('p2', false);
+    expect(odds(h, 'p0', 'p1')).toBeGreaterThan(0.6);
+  });
+
+  it('are not swayed much by a bare hunch', () => {
+    const h = meeting({ bots: ['p0'], caller: 'p1' });
+    const before = odds(h, 'p0', 'p2');
+    h.say('p1', 'rex sus');
+    h.run(100);
+    expect(odds(h, 'p0', 'p2') - before).toBeLessThan(0.12);
+  });
+
+  it('know it when someone claims to have been with them and was not', () => {
+    const h = meeting({ bots: ['p0'], at: { p0: 'navigation', p1: 'reactor' }, caller: 'p2' });
+    const before = odds(h, 'p0', 'p1');
+    h.say('p1', 'i was with pip in navigation');
+    h.run(100);
+    expect(odds(h, 'p0', 'p1')).toBeGreaterThan(before * 2);
+    h.run(14_000);
+    expect(h.lines('p0').some((t) => /nova/i.test(t)), h.lines('p0').join(' | ')).toBe(true);
+  });
+
+  it('answer when asked where they were, with the place they really were', () => {
+    const h = meeting({ bots: ['p0'], at: { p0: 'navigation' }, caller: 'p2' });
+    h.say('p1', 'pip where were you');
+    h.run(9000);
+    expect(h.lines('p0').some((t) => /nav/i.test(t)), h.lines('p0').join(' | ')).toBe(true);
+  });
+
+  it('answer who they saw and where', () => {
+    const h = meeting({ bots: ['p0'], at: { p0: 'navigation', p1: 'navigation' }, caller: 'p2' });
+    h.say('p2', 'anyone see nova?');
+    h.run(9000);
+    expect(h.lines('p0').some((t) => /nova/i.test(t) && /nav/i.test(t)), h.lines('p0').join(' | ')).toBe(true);
+  });
+
+  it('skip when nobody knows anything', () => {
+    const h = meeting({ bots: ['p0', 'p1', 'p2', 'p3', 'p4', 'p6'], roles: { p7: 'impostor' }, n: 8, caller: 'p5', settings: { votingTime: 30 } });
+    h.run(60_000, () => h.g.meeting?.stage === 'results');
+    const votes = ['p0', 'p1', 'p2', 'p3', 'p4', 'p6'].map((id) => h.p(id).vote);
+    expect(votes.filter((v) => v === 'skip').length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('vote out a killer one of them saw', () => {
+    const h = meeting({ bots: ['p0', 'p1', 'p2'], at: { p3: 'electrical', p5: 'cafeteria', p1: 'navigation', p2: 'navigation' }, kill: ['p5', 'p4'], caller: 'p0', settings: { votingTime: 30 } });
+    h.run(60_000, () => h.g.phase === 'ejection');
+    expect(h.lines('p0').some((t) => /luna/i.test(t) && /kill/i.test(t)), h.lines('p0').join(' | ')).toBe(true);
+    expect(h.g.ejection?.ejectedId).toBe('p5');
+  });
+});
+
+describe('smart impostors in a meeting', () => {
+  it('never say they were in the room where they killed, and tell the same story twice', () => {
+    for (let seed = 1; seed <= 6; seed++) {
+      const h = meeting({ bots: ['p5'], at: { p5: 'storage', p4: 'electrical' }, kill: ['p5', 'p4'], caller: 'p2', seed });
+      h.say('p2', 'body in electrical');
+      h.say('p1', 'luna where were you');
+      h.run(9000);
+      h.say('p3', 'luna where were you');
+      h.run(9000);
+      for (const t of h.lines('p5')) expect(t).not.toMatch(/(i was|im|was|been|me) (in |at )?(the )?elec/i);
+      expect(h.lines('p5').length).toBeGreaterThan(0);
+    }
+  });
+
+  it('never accuse or vote for a partner nobody suspects', () => {
+    for (let seed = 1; seed <= 4; seed++) {
+      const h = meeting({ bots: ['p5', 'p6'], roles: { p5: 'impostor', p6: 'impostor' }, n: 8, caller: 'p2', settings: { impostors: 2, votingTime: 30 }, seed });
+      h.say('p1', 'rex sus');
+      h.run(60_000, () => h.g.meeting?.stage === 'results');
+      expect(h.p('p5').vote).not.toBe('p6');
+      expect(h.p('p6').vote).not.toBe('p5');
+      expect(h.lines('p5').join(' ')).not.toMatch(/taco/i);
+      expect(h.lines('p6').join(' ')).not.toMatch(/luna/i);
+    }
+  });
+});

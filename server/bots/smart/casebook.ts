@@ -9,7 +9,7 @@ import type { Heard } from './listen';
 import type { Fix, SmartMemory } from './memory';
 
 /** One death: who, where and between when. */
-interface Case {
+export interface Case {
   key: string;
   victim: string;
   room: string | null;
