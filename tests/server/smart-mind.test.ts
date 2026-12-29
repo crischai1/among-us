@@ -71,6 +71,30 @@ describe('smart crewmates in a meeting', () => {
     expect(h.lines('p0').some((t) => /nova/i.test(t)), h.lines('p0').join(' | ')).toBe(true);
   });
 
+  it("don't take two honest stories for a lie, but notice when they really can't both be true", () => {
+    const suspicion = (nova: string, juno: string) => {
+      const h = meeting({ bots: ['p0'], at: { p0: 'navigation' }, caller: 'p2' });
+      const before = odds(h, 'p0', 'p1');
+      h.say('p1', nova);
+      h.say('p3', juno);
+      h.run(100);
+      return odds(h, 'p0', 'p1') / before;
+    };
+    // Everyone was in the cafeteria when the round began, and people do walk.
+    expect(suspicion('i was in reactor', 'saw nova in cafeteria')).toBeCloseTo(1, 1);
+    expect(suspicion('i went from shields to reactor', 'i saw nova in shields')).toBeCloseTo(1, 1);
+    expect(suspicion('i was in reactor the whole time', 'i saw nova in shields')).toBeGreaterThan(1.1);
+  });
+
+  it("don't clear someone for being in sight when they were standing over the body", () => {
+    const h = meeting({ bots: ['p0'], at: { p0: 'electrical', p4: 'electrical', p5: 'electrical' }, kill: ['p5', 'p4'], caller: 'p2' });
+    // Had they missed the kill itself...
+    h.brain('p0').mem.proofs.length = 0;
+    h.say('p2', 'body in electrical');
+    h.run(100);
+    expect(h.brain('p0').book!.couldnt('p5', 'p4')).toBe(false);
+  });
+
   it('answer when asked where they were, with the place they really were', () => {
     const h = meeting({ bots: ['p0'], at: { p0: 'navigation' }, caller: 'p2' });
     h.say('p1', 'pip where were you');
