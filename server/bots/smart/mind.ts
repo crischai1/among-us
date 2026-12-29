@@ -34,6 +34,11 @@ interface Question {
 
 /** Characters per second a bot appears to type. */
 const TYPING_CPS = 17;
+/** How to tell which reason a line gives, so that not everybody repeats the same one. */
+const REASONS: [Reason['k'], RegExp][] = [
+  ['faked', /\bbar\b|fak(?:e|ed|ing)\b/i], ['story', /\bstor(?:y|ies)\b|add up|said something else/i], ['headed', /(?:right|just) before/i],
+  ['lastWith', /alone with|with (?:them|him|her)\b|last (?:i|time) /i], ['only', /only one|nobody else/i], ['noAlibi', /alibi|nobody saw|never said where/i], ['wrongVote', /innocent|for nothing|was wrong/i],
+];
 /** How far off someone's word may be before it's a lie: people round things up. */
 const LEEWAY = 330;
 
@@ -49,8 +54,11 @@ export class SmartMind {
   private readonly rolls = new Map<string, boolean>();
   private readonly picks = new Map<string, string | null>();
   private readonly said = new Set<string>();
-  /** Where people say they were. */
+  /** Where people say they were at the end, and everywhere they say they'd been. */
   private readonly claims = new Map<string, { room: string; at: number }>();
+  private readonly stops = new Map<string, Set<string>>();
+  /** Player -> what's been held against them out loud already. */
+  private readonly told = new Map<string, Set<Reason['k']>>();
   private readonly placed: Placed[] = [];
   /** ...and where others say they weren't. */
   private readonly denied: Placed[] = [];
@@ -140,7 +148,13 @@ export class SmartMind {
     if (!room || this.bodyRoom) return;
     this.bodyRoom = room;
     if (this.w.impostor) return;
-    if (this.victim) this.book.death(this.victim, room, null, this.startedAt);
+    if (!this.victim) return;
+    // "Decon" on Polus: whichever one the victim was closer to, or no telling.
+    const which = this.meant(room);
+    const last = this.mem.last.get(this.victim);
+    const gap = (id: string) => this.w.roomGap(this.w.map.rooms.get(id)!, last!.x, last!.y);
+    const where = which.length < 2 || this.reporter ? room : last ? which.reduce((a, b) => (gap(b) < gap(a) ? b : a)) : null;
+    this.book.death(this.victim, where, null, this.startedAt);
   }
 
   /** What we say we were doing. Worked out once, so the answer never changes. */
@@ -150,9 +164,23 @@ export class SmartMind {
     return this.story;
   }
 
+  /** Every room people could mean: Polus has more than one Decontamination. */
+  private meant(room: string): string[] {
+    const name = this.w.roomName(room);
+    return [...this.w.map.rooms.keys()].filter((id) => id === room || this.w.roomName(id) === name);
+  }
+  /** How far a point is from the closest room they could mean. */
+  private gap(room: string, x: number, y: number): number {
+    return Math.min(...this.meant(room).map((id) => this.w.roomGap(this.w.map.rooms.get(id)!, x, y)));
+  }
+  private stop(id: string, room: string): void {
+    this.stops.set(id, (this.stops.get(id) ?? new Set()).add(room));
+  }
+
   /** Compare where someone says they were with what we saw of them. */
   private check(id: string, room: string): void {
     const { w, mem } = this;
+    this.stop(id, room);
     if (this.claims.has(id)) return;
     this.claims.set(id, { room, at: this.lastTick });
     if (w.impostor || id === w.selfId) return;
@@ -160,21 +188,22 @@ export class SmartMind {
     if (!r || r.outdoor) return;
     const track = mem.track.get(id) ?? [];
     const last = track[track.length - 1];
+    const meant = this.meant(room);
     const recent = (ms: number) => track.filter((f) => this.startedAt - f.at < ms);
-    if (recent(45_000).some((f) => f.room === room)) {
-      if (last.room === room && this.startedAt - last.at < 10_000) this.book.judge.lean(`backed:${this.startedAt}:${id}`, id, 0.8);
+    if (recent(45_000).some((f) => meant.includes(f.room))) {
+      if (meant.includes(last.room) && this.startedAt - last.at < 10_000) this.book.judge.lean(`backed:${this.startedAt}:${id}`, id, 0.8);
       return;
     }
-    if (last && this.startedAt - last.at < 15_000 && !w.map.rooms.get(last.room)?.outdoor && w.roomGap(r, last.x, last.y) > ((this.startedAt - last.at) / 1000) * w.speed + LEEWAY) {
+    if (last && this.startedAt - last.at < 15_000 && !w.map.rooms.get(last.room)?.outdoor && this.gap(room, last.x, last.y) > ((this.startedAt - last.at) / 1000) * w.speed + LEEWAY) {
       this.lies.set(id, { said: room, actual: last.room });
       this.book.against(`lied:${id}`, id, 4.5, { k: 'lied', said: this.place(room), actual: this.place(last.room) });
       return;
     }
     // We were in there ourselves at the end and never saw them.
     const mine = (mem.track.get(w.selfId) ?? []).filter((f) => this.startedAt - f.at < 9000);
-    if (mine.length > 4 && mine.every((f) => f.room === room) && !recent(12_000).length) {
+    if (mine.length > 4 && mine.every((f) => f.room === room) && !recent(12_000).length && this.stops.get(id)!.size < 2) {
       this.absent.set(id, room);
-      this.book.against(`absent:${id}`, id, 2.2, { k: 'noAlibi' });
+      this.book.against(`absent:${id}`, id, 1.5, { k: 'noAlibi' });
     }
   }
 
@@ -183,11 +212,14 @@ export class SmartMind {
     if (this.w.impostor) return;
     for (const p of this.placed) {
       const claim = this.claims.get(p.who);
-      if (!claim || claim.room === p.room || p.by === p.who || this.clashes.some((c) => c.a === p.by && c.b === p.who)) continue;
-      const [a, b] = [this.w.map.rooms.get(p.room), this.w.map.rooms.get(claim.room)];
-      if (!a || !b || a.outdoor || b.outdoor) continue;
+      if (!claim || p.by === p.who || this.clashes.some((c) => c.a === p.by && c.b === p.who)) continue;
+      const a = this.w.map.rooms.get(p.room);
+      // Everyone has been where the round began.
+      const btn = this.w.map.def.button;
+      if (!a || a.outdoor || (btn && this.w.placeId(btn.x, btn.y) === p.room)) continue;
       const mid = this.w.nav.middle(a);
-      if (this.w.roomGap(b, mid.x, mid.y) < 700) continue;
+      // They were somewhere else a bit later or earlier: that's just walking.
+      if ([...this.stops.get(p.who)!].some((id) => this.w.map.rooms.get(id)?.outdoor || this.gap(id, mid.x, mid.y) < 700)) continue;
       this.clashes.push({ a: p.by, b: p.who });
       this.book.clash(p.by, p.who);
     }
@@ -212,6 +244,7 @@ export class SmartMind {
       const heard: Heard = h.k === 'self' && h.room && from === this.caller && this.report && !this.bodyRoom ? { k: 'body', room: h.room } : h;
       if (!own) this.take(from, heard, now);
       if ('who' in heard && heard.who && !this.dead(heard.who)) this.topic = heard.who;
+      if (heard.k === 'accuse' || heard.k === 'vote') for (const [k, said] of REASONS) if (said.test(text)) this.told.set(heard.who, (this.told.get(heard.who) ?? new Set()).add(k));
     }
     if (!own) this.crossCheck();
     this.previous = from;
@@ -274,7 +307,8 @@ export class SmartMind {
         this.setBody(h.room);
         break;
       case 'self':
-        if (h.room && !h.before) this.check(from, h.room);
+        if (h.room && h.before) this.stop(from, h.room);
+        else if (h.room) this.check(from, h.room);
         break;
       case 'askBody':
         if (this.reporter && this.report) ask('body', null);
@@ -445,7 +479,7 @@ export class SmartMind {
       const top = this.ranked()[0];
       if (v && !imp) add('vitals', 94, { k: 'vitals', victim: n(v) });
       else {
-        const why = top && !imp && top.p > 0.35 ? book.reasons(top.id)[0]?.why : undefined;
+        const why = top && !imp && top.p > 0.35 ? this.reasonFor(top.id) ?? undefined : undefined;
         add('button', 88, { k: 'button', who: why ? n(top.id) : undefined, why });
       }
     }
@@ -516,7 +550,7 @@ export class SmartMind {
       if (mem.cleared.has(id)) add(`scan:${id}`, 73, { k: 'scanned', who: n(id) });
       else if (this.victim && book.couldnt(id, this.victim) && !mem.proofOn(id)) {
         const at = this.lastSeen(id);
-        if (at) add(`couldnt:${id}`, 72, at.withMe ? { k: 'vouch', who: n(id), room: this.place(at.room) } : { k: 'couldnt', who: n(id), room: this.place(at.room) });
+        if (at && at.room !== this.bodyRoom) add(`couldnt:${id}`, 72, at.withMe ? { k: 'vouch', who: n(id), room: this.place(at.room) } : { k: 'couldnt', who: n(id), room: this.place(at.room) });
       } else if (p >= 0.38) add(`agree:${id}`, 46, { k: 'agree', who: n(id), why: this.fresh(id) }, 0.35 + this.me.trigger * 0.35);
       else if (!hard && p < 0.25) add(`doubt:${id}`, 36, this.roll(`how:${id}`, 0.5) ? { k: 'askWhy', who: n(id) } : { k: 'doubt', who: n(id) }, 0.3);
     }
@@ -557,7 +591,8 @@ export class SmartMind {
     if (!w.impostor) {
       const top = this.ranked()[0];
       if (!top || top.p < 0.34) return null;
-      const why = book.reasons(top.id)[0];
+      const all = book.reasons(top.id);
+      const why = all.find((r) => !this.told.get(top.id)?.has(r.why.k)) ?? all[0];
       // No point naming someone without being able to say why.
       if (!why && top.p < 0.6) return null;
       return { id: top.id, why: why?.why, strong: top.p > 0.5 && !!why && why.weight > 0.5 };
@@ -591,7 +626,7 @@ export class SmartMind {
   /** A reason that isn't just what somebody else has said already. */
   private fresh(id: string): Reason | undefined {
     const r = this.reasonFor(id);
-    return r && r.k !== 'accused' ? r : undefined;
+    return r && r.k !== 'accused' && !this.told.get(id)?.has(r.k) ? r : undefined;
   }
 
   private counterWhy(accuser: string): Reason | undefined {

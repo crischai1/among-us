@@ -19,6 +19,7 @@ const kinds = new Map<string, { imp: number; crew: number; w: number }>();
 const steps = [0.05, 0.3, 0.7, 0.95, 1.05, 1.5, 2, 3, 9];
 const chances = steps.map(() => ({ imp: 0, crew: 0 }));
 const counted = new WeakSet<object>();
+const pairs = [[0, 0], [0, 0]];
 let loss = 0;
 let count = 0;
 let base = 0;
@@ -48,6 +49,15 @@ for (let i = 0; i < Number(arg('games', '15')); i++) {
               const b = chances[steps.findIndex((s) => (c.chance.get(p.id) ?? 1) <= s)];
               if (g.isImpostor(p)) b.imp++;
               else b.crew++;
+            }
+          }
+          // "One of these two is lying": how often is that true, against any two people?
+          for (let i = 0; i < living.length; i++) {
+            for (let j = i + 1; j < living.length; j++) {
+              const [a, b] = [living[i], living[j]];
+              const bad = g.isImpostor(a) || g.isImpostor(b);
+              const said = book.judge.keys().some((k) => k.startsWith('clash:') && k.endsWith([a.id, b.id].sort().join(':')));
+              pairs[bad ? 1 : 0][said ? 1 : 0]++;
             }
           }
           for (const p of living) {
@@ -87,3 +97,5 @@ console.log('chance of having done it (from who was seen where): impostors again
 chances.forEach((b, i) => console.log(`up to ${String(steps[i]).padEnd(5)} ${(((b.imp + 0.5) / ci) / ((b.crew + 0.5) / cc)).toFixed(2).padStart(6)}   (${b.imp} impostors, ${b.crew} crew)`));
 console.log('evidence against (or for) someone: how many times likelier for an impostor than for a crewmate');
 for (const [k, v] of [...kinds].sort()) console.log(`${k.padEnd(16)} ${(((v.imp + 0.5) / ti) / ((v.crew + 0.5) / tc)).toFixed(2).padStart(6)}   (${v.imp} impostors, ${v.crew} crew)`);
+const clash = pairs.map(([no, yes]) => (yes + 0.5) / (no + yes + 1));
+console.log(`stories that clash: ${pairs[1][1]} with an impostor in it, ${pairs[0][1]} without; two honest ones clash ${(clash[0] / clash[1]).toFixed(2)} times as often`);

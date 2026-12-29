@@ -30,6 +30,10 @@ export interface Statement {
 
 /** Hops through a vent take about this long to walk. */
 const HOP = 110;
+/** How often two honest stories don't fit together, against how often it's because of a lie. */
+const CLASH = 0.6;
+/** Someone this close to where a body was found could have done it, even while we were watching. */
+const AT_SCENE = 240;
 /** People this close together are together. */
 const NEAR = 260;
 
@@ -153,8 +157,11 @@ export class Casebook {
     const gap = (a: Fix | null, b: Fix | null) => {
       const t0 = a?.at ?? -Infinity;
       const t1 = b?.at ?? Infinity;
-      // In sight the whole time between two looks.
-      if (t1 - t0 < 1700) return;
+      if (t1 - t0 < 1700) {
+        // In sight the whole time between two looks. That's an alibi, unless it was right there.
+        if (c.spot && a && b && Math.min(dist(a.x, a.y, c.spot.x, c.spot.y), dist(b.x, b.y, c.spot.x, c.spot.y)) < AT_SCENE) free += Math.max(0, Math.min(c.to, t1) - Math.max(c.from, t0));
+        return;
+      }
       const reach = (f: Fix | null) => (!f ? 0 : c.room ? this.way(f, c.room, c.spot) / speed / 1.1 : 1200);
       const lo = Math.max(c.from, t0 + reach(a));
       const hi = Math.min(c.to, t1 - reach(b));
@@ -201,7 +208,8 @@ export class Casebook {
         const close = c.room && mine.map((f) => ({ f, d: this.walk(f.x, f.y, c.room!, c.spot) })).sort((a, b) => a.d - b.d)[0];
         if (close && close.d < 320) {
           n += 0.25 * Math.exp(-close.d / 260);
-          if (!c.reasons.has(id)) c.reasons.set(id, { k: 'headed', room: w.roomName(c.room) ?? 'the hallway' });
+          // Standing around where the round began isn't going anywhere.
+          if (!c.reasons.has(id) && mine.some((f) => f.at < close.f.at && this.walk(f.x, f.y, c.room!, c.spot) > close.d + 120)) c.reasons.set(id, { k: 'headed', room: w.roomName(c.room) ?? 'the hallway' });
         }
       } else c.reasons.delete(id);
       c.chance.set(id, n);
@@ -295,7 +303,7 @@ export class Casebook {
   /** Two stories that can't both be true. */
   clash(a: string, b: string): void {
     const key = `clash:${this.round}:${[a, b].sort().join(':')}`;
-    this.judge.note(key, (imp) => (imp(a) || imp(b) ? 1 : 0.3));
+    this.judge.note(key, (imp) => (imp(a) || imp(b) ? 1 : CLASH));
     this.because(key, a, { k: 'story', other: this.w.name(b) });
     this.because(key, b, { k: 'story', other: this.w.name(a) });
   }
