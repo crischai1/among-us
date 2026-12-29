@@ -14,7 +14,7 @@ export type Heard =
   /** The speaker says someone was NOT in a room (usually one they said they were in). */
   | { k: 'notIn'; who: string; room: string }
   /** "It's red or blue", "if it's not red it's blue": one of these, without saying which. */
-  | { k: 'either'; who: string[] }
+  | { k: 'either'; of: string[] }
   /** The speaker saw two other people together. */
   | { k: 'together'; a: string; b: string; room?: string }
   /** The speaker saw someone somewhere, without calling it suspicious. */
@@ -131,7 +131,7 @@ const SPELLINGS: Record<string, string> = {
 };
 const SHORT: Record<string, string> = {
   im: 'i am', ive: 'i have', ill: 'i will', id: 'i would', imma: 'i', ima: 'i', youre: 'you are', youve: 'you have', hes: 'he is', shes: 'he is', theyre: 'he is', theyve: 'he have', its: 'it is', thats: 'that is', theres: 'there is',
-  whos: 'who is', whats: 'what is', wheres: 'where is', whered: 'where did', whyd: 'why did', whatd: 'what did', whod: 'who did', wya: 'where you', wru: 'where you', wyd: 'what you doing', wbu: 'where you', lets: 'lets', ur: 'ur', idk: 'dunno', idek: 'dunno',
+  whos: 'who is', whats: 'what is', wheres: 'where is', whered: 'where did', whyd: 'why did', whatd: 'what did', whod: 'who did', wya: 'where you', wru: 'where you', wyd: 'what you doing', wbu: 'where you', lets: 'lets', ur: 'ur', idk: 'dunno', idek: 'dunno', couldve: 'could have', wouldve: 'would have', shouldve: 'should have', mightve: 'might have', mustve: 'must have',
   iirc: '', gotta: 'got to', tryna: 'trying to', weve: 'we have', dyou: 'do you', didja: 'did you', noway: 'no way', nocap: 'no cap', metoo: 'me too', nada: 'nothing', wdym: 'what', hows: 'how is', someones: 'someone is', everyones: 'everyone is', gimme: 'give me',
 };
 /** Words that change nothing. Dropped before looking at what a line says. */
@@ -156,6 +156,8 @@ const PHRASES: [RegExp, string | ((...m: string[]) => string)][] = [
   [/ (?:got to|should|need to|needs to|has to|must) (?:go|went|die|leave)(?= (?:[,.]|$))/g, ' out'], [/ (?:defend|explain) (?:you|your|yourself)(?: self)? /g, ' your alibi '],
   [/ true with (?:what )?(?:@\w+|he|you)(?: said)?(?= )/g, ' true ,'], [/^( @\w+) said (?:he|everyone|us) (?=i |we )/g, '$1 , '], [/ said (?:me|us|everyone|he) (?=ITS |it |@|i |he |we )/g, ' said '],
   [/ (person|one|ones|people|he|someone|everyone|anyone) who (?!(?:is|was) it)/g, ' $1 '], [/ (?:pretend|pretended|pretending|pretends)(?: to)?(?: be)?(?: do| doing)? /g, ' fake '],
+  [/ (@\w+|me) (?=@\w+ (?:@\w+ )*(and|or) (?:@\w+|me|i) )/g, ' $1 $2 '], [/ (?:less|least|barely|hardly) (?=sus|lying)/g, ' not '], [/ according to (@\w+) ,?/g, ' $1 said '],
+  [/ nowhere (?:near|close to|around) /g, ' never near '],
   // Not knowing.
   [/ (?:i |have |got |has |do |honestly )*(?:dunno|(?:dont|didnt) (?:really |even )?know|no (?:idea|clue|info)|not (?:too |really |100 |so |that )?(?:know|certain)|unsure|couldnt (?:said|tell)(?: you)?|need more info)(?= )/g, ' DUNNO'],
   // Asking for reasons.
@@ -168,13 +170,14 @@ const PHRASES: [RegExp, string | ((...m: string[]) => string)][] = [
   [/ (?:(?:do|does|did|have|has|got|any|you|your|ur|what|is|the|where|show|give|us|me|need|some|he|hard|real) ){0,6}proof(?: (?:on|of|for|that|it|is|about|against|or|anything|though)){0,4}(?= )/g, ' why'],
   [/ ur (?=(proof|alibi|task|vote|turn|story|location|room|role|name)\b)/g, ' your '], [/ ur /g, ' you are '], [/ are /g, ' is '], [/ (?:that is|it is|is) why /g, ' , THATSWHY , '], [/ no doubt /g, ' '],
   // Short answers.
-  [/ (?:no|not) cap /g, ' true '], [/ (?:me (?:too|2|also)|same here) /g, ' true '], [/ for (?:real|know) /g, ' true '], [/ big (?:true|w) /g, ' true '],
+  [/ (?:no|not) cap /g, ' true '], [/ (?:me (?:too|2|also)|same here) /g, ' true '], [/^ for (?:real|know) $/, ' true '], [/ for (?:real|know) /g, ' '], [/ (?:you|he|@\w+|that|this) is right(?= (?:[,.]|$))/g, ' true'], [/ [1-9]0{2,} /g, ' '], [/ big (?:true|w) /g, ' true '],
   [/ (?:aint |there is |isnt )?(?:no (?:way|chance|shot)|impossible|zero chance) (?:that |in hell |on earth )?/g, ' NOWAY '], [/ NOWAY i /g, ' i dont '], [/ NOWAY (?=@|he |it |that )/g, ' ITSNOT '], [/ (?:not|isnt|wasnt) (?:even |really )?(?:true|what happened) /g, ' NOTTRUE '],
   [/ (?:that )?(?:makes?|made) (?:perfect |total |a lot of |some )?sense /g, ' SENSE '],
   // How sure, and how long: neither changes what it says.
   [/ (?:the |this |that )?(?:whole|entire|full) (?:time|game|round|way|match|meeting) /g, ' '], [/ (?:all|this|last|that|every|one|next) (?:game|round|match|meeting|time|along)(?! i saw)(?= )/g, ' '],
   [/ (?:the )?(?:last|first)(?: time)? (?:i|we) saw /g, ' i saw '], [/ (?:i )?last saw /g, ' i saw '], [/ i saw it /g, ' SAWIT '],
   [/ (?:feel|feels|looks?|seems?|sounds?|looking|sounding|seeming)(?: to me)?(?: like)(?: that)? /g, ' think '],
+  [/ (?:got|have|get|getting|gets|has|is|having) (?:(?:a|this|some|the|bad|strong|weird|huge) )*(?:think|vibes?|gut think)(?: (?:from|about|that|on|of))?(?= )/g, ' think'], [/ (@\w+|he) (?:has|got|have|get|gets) my vote /g, ' vote $1 '],
   [/ (?:my|the) (?:best |only |main |first |top )?(?:think|sus|money|read|suspect|pick|vibe|vibes|gut)(?: (?:is|was|goes|says?|said|on|for|to|would))+(?: be)?(?= )/g, ' think'],
   [/ (?:wouldnt|wont) be (?:surprised|shocked) if /g, ' think '],
   [/ (?:tried|trying|tries) to (?=(?:frame|blame|pin|act|hide|lie|get|said|look|throw)\b)/g, ' '],
@@ -195,8 +198,8 @@ const PHRASES: [RegExp, string | ((...m: string[]) => string)][] = [
   [/ (?:and )?(?:the |his |task |my )*(?:bar|taskbar)(?: just)? (?:never|didnt|doesnt|wasnt|isnt|havent|not)(?: (?:even|move|moved|moving|go|went|going|up|change|changed|fill|filled|budge|rise|at|all|when|he|did|it|increase))*(?= )/g, ' fake'],
   [/ (?:the )?(?:task )?(?:bar|taskbar)(?: did)? (?:went|move|moved|moves|go|going|filled|jumped)(?: up)? /g, ' BARUP '], [/ (fake|BARUP) (?:when|after|as|once|while|for)(?: i saw)? (@\w+|he) /g, ' $2 $1 '],
   // Votes.
-  [/ (?:get|kick|throw|send|eject|yeet|chuck|boot|toss|vote|remove|voting)(?: (?:out|off))? (@\w+|he|you) (?:out|off)(?= )/g, (_, w) => ` vote ${w}`], [/ (?:eject|yeet|vote)(?: (?:out|off|for|on|against|to))* (?=@|he |you |skip )/g, ' vote '],
-  [/ (?:my|all|our|put|your|the) votes? (?:is|goes|go|went|will|on|for|to|going)(?: (?:on|for|to|be|going))* (?=@|he |you )/g, ' vote '], [/ (?:my|our|the|your|put) vote (?=(?:on|is))/g, ' vote '], [/ vote (?:is )?on (?=@|he )/g, ' vote '],
+  [/ (?:get|kick|throw|send|eject|yeet|chuck|boot|toss|vote|remove|voting)(?: (?:out|off))? (@\w+|he|you) (?:out|off)(?= )/g, (_, w) => ` vote ${w}`], [/ (?:eject|yeet|kick|boot|get rid of|vote)(?: (?:out|off|for|on|against|to))* (?=@|he |you |skip )/g, ' vote '],
+  [/ (?:my|all|our|put|your|the) votes? (?:is|goes|go|went|will|on|for|to|going)(?: (?:on|for|to|be|going))* (?=@|he |you )/g, ' vote '], [/ (?:my|our|the|your|put) vote (?=(?:on|is))/g, ' vote '], [/ (@\w+|he) (?:BE|should be|should get|deserves|deserve|gets|get)(?: the| our| your)? vote(?: (?:off|out))?(?= )/g, ' vote $1'], [/ vote (?:is )?on (?=@|he )/g, ' vote '],
   [/ self ?(?:report|vote)(?: it)? /g, ' SELFREPORT '],
   [/ (?:something|smth|somethin) ?(?:is|was|feels)? ?(?:off|up|wrong|sus|not adding up|dont add up)(?: about| with)? /g, ' sus of '], [/ (?:is|was) (?:kind of |a bit |so |way )?(?:off|funny|different|acting (?:funny|off|different|up|odd))(?= (?:[,.?]|$))/g, ' is sus'],
   [/ acting (?:funny|off|different|up|odd|nervous|scared|crazy|all) /g, ' sus '], [/ (?:kind|sort|type|lot|bit|kinda|out) of /g, ' '],
@@ -241,7 +244,8 @@ medbay navigation communications admin shields upper lower specimen boiler locke
 interface Entry { words: string[]; token: string; name: boolean; /** Only after "doing". */ after?: boolean; /** The name as it's spelt, if it's also an ordinary word. */ exact?: string }
 interface Lexicon { key: string; first: Map<string, Entry[]>; loose: { word: string; as: string }[]; fixed: Map<string, string>; /** Where the camera screens are. */ cams: string | null }
 
-const isOrdinary = (w: string) => ORDINARY.has(w) || SPELT.has(w) || w in SHORT || FILLER.has(w);
+const PLACES = new Set([ROOM_NAMES, TASK_NAMES].flatMap((o) => Object.entries(o).flatMap(([k, v]) => `${k.toLowerCase()} ${v}`.split(' ').filter((w) => /^\w+$/.test(w) && !w.includes('_')))));
+const isOrdinary = (w: string) => ORDINARY.has(w) || PLACES.has(w) || SPELT.has(w) || w in SHORT || FILLER.has(w);
 const PRONOUNS = new Set('i me my you u he she him her it they them we us who the a an this that what where'.split(' '));
 const lexicons: Lexicon[] = [];
 
@@ -350,7 +354,7 @@ function tokens(raw: string, lex: Lexicon): string {
       if (e.after) return /^(doing|do|did|cleaning|finishing|finished|putting|insert|inserting|on|monitoring|entering|fixing|swiping)$/.test((prev === 'the' || prev === 'my' ? low[i - 2] : prev) ?? '') || prev === 'my';
       if (e.exact) {
         // Somebody called "Skip" or "The": only where nothing but a name fits.
-        if (PRONOUNS.has(w) && (words[i] !== e.exact || shouting || i === 0)) return false;
+        if (PRONOUNS.has(w) && (words[i] !== e.exact || shouting || i === 0)) return w === 'the' && stops(prev) && /^(?:is|was|sus|vented|killed)$/.test(next ?? '');
         if (w === 'skip' && (prev === 'vote' || prev === 'not' || prev === 'and' || prev === 'or' || prev === 'is')) return false;
         return BEFORE_NAME.has(prev ?? '') ? stops(next) || AFTER_NAME.has(next) || next === 'in' : AFTER_NAME.has(next ?? '') && (stops(prev) || !PRONOUNS.has(w)) && prev !== 'i' && prev !== 'to';
       }
@@ -378,7 +382,7 @@ interface Part { link: string; t: string[]; q: boolean; /** Comes after a comma 
 const VERBS = new Set('is am was were isnt wasnt dont doesnt didnt did do does cant can could couldnt will wont would have havent has never saw said think know went going left vent kill shift fake sus lying lie imp safe scan vote found report dead follow frame blame trust vouch BE CANTBE ATBODY SELFREPORT KILLEDBY SENSE in on at near with doing got keep keeps kept shifter THERE good legit fine thought lose win'.split(' '));
 const SUBJECTS = new Set('i we he you nobody someone everyone body'.split(' '));
 const LINKS = new Set('then but because so while when if unless until before after BEFORETHAT'.split(' '));
-const OPEN = new Set('i we saw think know said that if where who why how what when which trust vouch for about of from to with near and or not vote kill follow blame frame ask is am was were did do does can could would will isnt wasnt didnt dont doesnt cant couldnt ITS ITSNOT BE CANTBE NOWAY KILLEDBY shift found lets anyone everyone in on at only yes no tell let should never between either one my your his doubt'.split(' '));
+const OPEN = new Set('i we saw think know said that if where who why how what when which trust vouch for about of from to with near and or not vote kill follow blame frame ask is am was were did do does can could would will isnt wasnt didnt dont doesnt cant couldnt wont wouldnt shouldnt ITS ITSNOT BE CANTBE NOWAY KILLEDBY shift found lets anyone everyone in on at only yes no tell let should never between either one my your his doubt stop ask'.split(' '));
 const STARTERS = new Set('vote skip lets trust ask stop check where who why what how anyone ITS ITSNOT BE CANTBE'.split(' '));
 const IMPERATIVE = new Set('vote skip trust ask stop check'.split(' '));
 const isWho = (t: string | undefined) => t !== undefined && t[0] === '@';
@@ -408,7 +412,7 @@ function parts(s: string): Part[] {
     const last = cur.t[cur.t.length - 1];
     if (w === ',' || w === '.' || w === '?') {
       // "red, blue and green": still one list.
-      if (w === ',' && isWho(last) && isWho(t[i + 1]) && !(cur.t.length > 1 && VERBS.has(t[group(i + 1)] ?? '')) && /^(?:and|or|,)$/.test(t[i + 2] ?? '') && t.slice(i + 2, i + 6).some((x) => x === 'and' || x === 'or')) {
+      if (w === ',' && (isWho(last) || last === 'me') && isWho(t[i + 1]) && !(cur.t.length > 1 && VERBS.has(t[group(i + 1)] ?? '')) && /^(?:and|or|,)$/.test(t[i + 2] ?? '') && t.slice(i + 2, i + 6).some((x) => x === 'and' || x === 'or')) {
         cur.t.push(t.slice(i + 2, i + 6).includes('or') ? 'or' : 'and');
         continue;
       }
@@ -437,7 +441,7 @@ function parts(s: string): Part[] {
       continue;
     }
     if (cur.t.length && !OPEN.has(last) && full()) {
-      if ((STARTERS.has(w) && (last !== 'DUNNO' || (w === 'ITS' && t.slice(i, i + 5).includes('or'))) && !(IMPERATIVE.has(w) && (last === 'you' || (isWho(last) && /^(?:why|did|who|is|was)$/.test(cur.t[0]))))) || (w === 'me' && (t[i + 1] === 'and' || t[i + 1] === 'in')) || (isSubject(w) && VERBS.has(t[group(i)] ?? ''))) cut('');
+      if ((STARTERS.has(w) && (last !== 'DUNNO' || w === 'skip' || w === 'vote' || (w === 'ITS' && t.slice(i, i + 5).includes('or'))) && !(w === 'skip' && /^(?:dont|ITSNOT|nobody|never)$/.test(cur.t[0])) && !(IMPERATIVE.has(w) && (last === 'you' || (isWho(last) && /^(?:why|did|who|is|was)$/.test(cur.t[0]))))) || (w === 'me' && (t[i + 1] === 'and' || t[i + 1] === 'in')) || (isSubject(w) && VERBS.has(t[group(i)] ?? ''))) cut('');
     }
     cur.t.push(w);
   }
@@ -447,7 +451,7 @@ function parts(s: string): Part[] {
 
 const YES = new Set('yes true same real THIS SENSE valid'.split(' '));
 const NO = new Set('no false cap lie NOWAY NOTTRUE'.split(' '));
-const GLUE = new Set('ITS it is i he you what said think so and , . that'.split(' '));
+const GLUE = new Set('ITS it is i what said think so and , . that'.split(' '));
 const ALONE_YES = /^(?:(?:fr|real|this|right|definitely|def|100|deadass|ong|totally|literally|obviously|exactly|ya|word|ikr|deff|clearly) ?)+$/;
 /** "Yes", "that's true" on its own, or "nah". */
 function reaction(raw: string, s: string): 'agree' | 'disagree' | null {
@@ -468,6 +472,9 @@ export function understand(raw: string, speaker: string, l: SmartListener): Hear
   if (me >= 0) s = s.replace(new RegExp(` @${me}(?= )`, 'g'), ' me');
   const quick = reaction(raw, s);
   if (quick) return [{ k: quick }];
+  // "Blue wtf", "blue pls": calling out to them. "No blue" could go either way.
+  if (/^ (?:no )?@\w+ (?:(?:wtf|wth|pls|plz|please|hey|hi|yo|sorry|no|thanks) )*$/.test(s) && !/^ @\w+ $/.test(s)) return [];
+  if (/^ (?:hey|hi|yo|sorry|pls|please) @\w+ $/.test(s)) return [];
   return new Ear(l, me, index(l.victim), index(l.topic), index(l.previous)).hear(s);
 }
 
@@ -598,7 +605,7 @@ class Ear {
   private either(is: number[]): void {
     const who = [...new Set(is)].filter((i) => this.alive(i));
     if (who.length === 1) this.accuse(who[0], null);
-    else if (who.length && !this.out.some((h) => h.k === 'either')) this.out.push({ k: 'either', who: who.map((i) => this.id(i)) });
+    else if (who.length && !this.out.some((h) => h.k === 'either')) this.out.push({ k: 'either', of: who.map((i) => this.id(i)) });
   }
   private add(h: Heard): void {
     if (h.k === 'askWhy') {
@@ -687,9 +694,9 @@ class Ear {
     if (this.question(p, x, who, toYou)) return;
 
     // What somebody else says they saw is their word, not the speaker's.
-    const quote = /^(?: and| or)? @(\w+)(?: (?:just|even|literally|also))? (?:said|think|saw|know)(?= )/.exec(x);
+    const quote = /^(?: and| or)? (?:@|some|every)(\w+)(?: (?:just|even|literally|also))? (?:said|think|saw|know)(?= )/.exec(x);
     if (quote) {
-      const by = Number(quote[1]);
+      const by = /^\d+$/.test(quote[1]) ? Number(quote[1]) : -1; // somebody, or a colour nobody wears
       const rest = ` ${x.slice(quote[0].length).trim()} `;
       const others = this.people(rest).filter((i) => i !== by);
       const sawMe = /^ (?:me|i|us) /.test(rest) && / saw$/.test(quote[0]);
@@ -706,9 +713,9 @@ class Ear {
       }
       // "Red said he was in nav": he is red. "Pink thinks so too" isn't about pink.
       if (others.length) this.about(others[0]);
-      else if (this.told === by) this.topic = by;
+      else if (by >= 0 && this.told === by) this.topic = by;
       else if (/ know$/.test(quote[0])) this.about(by);
-      this.subject = others[0] ?? (this.told === by ? by : null);
+      this.subject = others[0] ?? (by >= 0 && this.told === by ? by : null);
       return;
     }
     // "I think", "I swear": whatever comes after it.
@@ -732,8 +739,8 @@ class Ear {
     const y = x.replace(/ THERE(?= )/g, () => (this.room ? ` #${this.l.rooms.findIndex((r) => r.id === this.room)}` : ''));
     return [...y.matchAll(/#(\d+)/g)].map((m) => ({ id: this.l.rooms[Number(m[1])].id, at: m.index }));
   }
-  private with(i: number, room?: string): void {
-    if (i < 0 || i === this.me) return;
+  private with(i: number | undefined, room?: string): void {
+    if (i === undefined || i < 0 || i === this.me) return;
     this.add({ k: 'with', who: this.id(i), ...(room ? { room } : {}) });
     this.about(i);
   }
@@ -751,11 +758,12 @@ class Ear {
       }
       return true;
     };
+    if (p.link === 'when' && !has(/ (?:where|why) /)) return has(/^ (?:did|was|is|were) /);
     const nobodyWeKnow = has(/ @x /) && !who.length;
     const start = /^(?: @\w+)?(?: (?:and|or|so|but|please|then|well))*(?: (?:everyone|we|all)(?: (?:need|to|said|know))*| (?:can|could) (?:you|@\w+)(?: said| tell)(?: us| me)?| (?:tell|said)(?: us| me)?)? (where|who|why|what|which|how|anyone|location|alibi|your alibi|any|did|does|do|has|have|is|was|were|can|thoughts|suspects|suspect|ideas)(?= )/.exec(x)?.[1] ?? '';
     const target = first ?? (toYou && this.you >= 0 ? this.you : undefined);
 
-    if ((start === 'where' || (p.q && has(/ where /)) || (has(/ location | what room | which room /) && (p.q || x.trim().split(' ').length < 5))) && !has(/ (?:never|didnt|dont|i know) .*where /)) {
+    if ((start === 'where' || (p.q && has(/ where /)) || has(/^(?: @\w+| in)? (?:what|which) room /) || (has(/ location /) && (p.q || x.trim().split(' ').length < 5))) && !has(/ (?:never|didnt|dont|i know) .*where /)) {
       if (nobodyWeKnow && !has(/ everyone /)) return true;
       if (has(/ saw @/)) return ask({ k: 'askSaw', who: id(first) });
       if (has(/ (?:vent|kill|fake) /) && target !== undefined) return ask({ k: 'askWhy', who: id(target) });
@@ -764,7 +772,7 @@ class Ear {
       if (target !== undefined) return ask({ k: 'askWhere', who: id(target) });
       return ask(this.victim >= 0 && !toYou ? { k: 'askBody' } : { k: 'askWhere', who: null });
     }
-    if (has(/ alibi /) && (p.q || toYou || start) && !has(/ no alibi | as | me /)) return nobodyWeKnow || ask({ k: 'askWhere', who: id(target) });
+    if (has(/ alibi /) && (p.q || toYou || /^wh/.test(start) || has(/^(?: @\w+)? alibi(?: @\w+)? $/)) && !has(/ no alibi | as | me /)) return nobodyWeKnow || ask({ k: 'askWhere', who: id(target) });
 
     if (start === 'why' || has(/ why $/) || (p.q && has(/ why /))) {
       if (has(/ would | skip | quiet | silent | afk | slow /) || nobodyWeKnow) return true;
@@ -785,8 +793,10 @@ class Ear {
 
     const any = start === 'anyone' || start === 'any' || has(/^(?: (?:did|does|do|has|have|can|could|was|were|is|so|and))* (?:anyone|any) /) || has(/ (?:anyone|anything|someone) /) && (p.q || /^(?:did|do|have|has|was|were|is|can)$/.test(start));
     if (start === 'who' || any) {
-      if (nobodyWeKnow) return true;
+      if (nobodyWeKnow || has(/ skip /)) return true;
       const room = this.rooms(x)[0]?.id;
+      // "Who were you with?" gets the same answer as "where were you?"
+      if (toYou && has(/ with /) && (first === undefined || first === this.you) && !has(/ saw /)) return ask({ k: 'askWhere', who: id(target) });
       if (start === 'who' && has(/ vote (?:@|me )| said | engineer | scientist | call | button | dead | playing | won | left |^(?: \w+)* who (?:\w+ )?(?:found|report)/)) return true;
       if (first !== undefined && has(/ (?:saw|with|near|vouch|for|was|confirm|clear|safe|scan|know|alone) /)) return ask({ k: 'askSaw', who: id(first), ...(room ? { room } : {}) });
       if (has(/ (?:sus|imp|vote|kill|vent|did it|is it|ITS|idea|ideas|think|lying|next|suspects?|leads?|theories|guesses|shift|shifter|info|clues?|could|fake) /) || has(/^(?: (?:who|is|it|so|and|we|the|then|now|you|did|was|do|but|ITS))+ $/)) return ask({ k: 'askWho' });
@@ -800,6 +810,7 @@ class Ear {
     if (start === 'what' || start === 'which' || (p.q && has(/ (?:what|task) /))) {
       if (nobodyWeKnow) return true;
       if (has(/ saw /)) return ask({ k: 'askSaw', who: id(first !== this.you ? first : undefined) });
+      if (has(/ we /)) return true;
       if (has(/ task | doing | do | did $|did @\d+ $/)) return ask({ k: 'askTask', who: id(target) });
       if (start === 'what' || start === 'which') return true;
     }
@@ -807,7 +818,7 @@ class Ear {
     const asked = p.q || /^(?: (?:so|and|but))? (?:did|does|do|is|was|were|has|have|can) (?:@|i |he |you |ITS|it |we )/.test(x) || /^ @\w+ (?:did|do|is|was|were|have|can) you /.test(x);
     if (!asked || has(/^ (?:i|me|we) | vote | skip /)) return false;
     if (p.q && has(/ body /) && !this.rooms(x).length) return ask({ k: 'askBody' });
-    if (nobodyWeKnow || has(/ (?:engineer|scientist) /)) return true;
+    if (nobodyWeKnow || has(/ (?:engineer|scientist|dead|alive|afk|ok|okay|ready|left|connected|back|there) $/) || (first !== undefined && first === this.victim && !has(/#| with /))) return true;
     if (first === undefined) return !has(/ (?:body|#\d+|%\d+|ITS) /) && (p.q || x.trim().split(' ').length > 1) && !has(/ NOPROOF /);
     if (toYou && first === this.you && who.length === 1) {
       if (has(/ (?:doing|task|%\d+) /)) return ask({ k: 'askTask', who: id(first) });
@@ -847,13 +858,13 @@ class Ear {
         return;
       }
       if (has(/ (?:i|we) (?:didnt|dont|never|havent)(?: \w+)? saw /) || / (?:i|we|me) (?:\w+ ){0,2}$/.test(before) && !iSaw) return;
-      if (/ (?:can|could|would|will|if|might) (?:\w+ )?$/.test(before)) return;
+      if (/ (?:can|could|would|will|if|might) (?:\w+ )?$| (?:chance|able|enough|time|how|want|wants|going|here|easy) to $/.test(before)) return;
       if (NEG.test(before)) return did.forEach((i) => this.clear(i));
       if (what === 'vent') did = did.filter((i) => !this.engineers.has(i));
       if (did.length) {
         const sure = what === 'fake' ? 'fake' as const : hedged && !iSaw ? null : what;
         // "Red is the shapeshifter" is a guess, unless they say they saw it.
-        for (const i of did.slice(0, 3)) this.accuse(i, / (?:tried|almost|nearly|wanted|try|trying|to) (?:\w+ )?$/.test(before) || deed[1] === 'shifter' && !iSaw && !has(/ SAWIT /) ? null : sure, room);
+        for (const i of did.slice(0, 3)) this.accuse(i, / (?:tried|almost|nearly|wanted|try|trying) (?:\w+ )?$/.test(before) || deed[1] === 'shifter' && !iSaw && !has(/ SAWIT /) ? null : sure, room);
         this.subject = did[0];
         if (rooms[0]) this.room = rooms[0].id;
         return;
@@ -877,22 +888,22 @@ class Ear {
     const vote = / vote(?= )/.exec(x);
     if (vote) {
       const [before, after] = [x.slice(0, vote.index + 1), x.slice(vote.index)];
-      if (/ (?:dont|not|never|cant|stop|wouldnt|shouldnt|no|didnt|isnt) (?:\w+ )?$/.test(before)) return this.people(after).forEach((i) => this.clear(i));
+      if (/ (?:dont|not|never|cant|stop|wouldnt|shouldnt|no|didnt|isnt|wont|ITSNOT) (?:\w+ ){0,2}$/.test(before)) return this.people(after).forEach((i) => this.clear(i));
       if (/ skip /.test(after)) return this.add({ k: 'skip' });
-      if (/@/.test(before) && !toYou) return;
+      if (/@/.test(before) && !toYou && !(/^ @\d+ $/.test(before) && x === ` ${before.trim()} vote ${before.trim()} `)) return;
       for (const i of this.people(after).slice(0, 2)) if (this.alive(i)) {
         this.add({ k: 'vote', who: this.id(i) });
         this.about(i);
       }
       if (who.length || someone) return;
     }
-    const going = /^(?: (?:i|we|is|am|all|lets|so|was|just))* (?:going|on|out)(?: (?:with|for|on))? @(\d+) $/.exec(x) ?? /^(?: (?:lets|get|and))* @(\d+) (?:out|bye|gone|going out) $/.exec(x);
+    const going = /^(?: (?:i|we|is|am|all|lets|so|was|just))* (?:going|on|out|lets went|everyone on)(?: (?:with|for|on))? @(\d+) $/.exec(x) ?? /^(?: (?:lets|get|and))* @(\d+) (?:out|bye|gone|going out) $/.exec(x);
     if (going && this.alive(Number(going[1]))) {
       this.about(Number(going[1]));
       return this.add({ k: 'vote', who: this.id(Number(going[1])) });
     }
     if (has(/ skip /) && !who.length) {
-      if (!has(/ (?:dont|cant|no|not|never|why|stop|shouldnt|didnt|wont|who|after|ITSNOT) (?:\w+ ){0,3}skip | skip (?:is|lose|we lose|ITS|and we lose) /)) this.add({ k: 'skip' });
+      if (!has(/ (?:dont|cant|no|not|never|why|stop|shouldnt|didnt|wont|who|after|ITSNOT|nobody|\d+) (?:\w+ ){0,3}skip | skip (?:is|lose|we lose|ITS|and we lose) /)) this.add({ k: 'skip' });
       return;
     }
 
@@ -1012,7 +1023,9 @@ class Ear {
       }
       on.forEach((i) => this.accuse(i, null));
       if (on[0] !== undefined && on[0] >= 0) this.subject = on[0];
-      place();
+      // "Lying about medbay": that's where they weren't.
+      if (word === 'lying' || word === 'lie') this.room = room ?? this.room;
+      else place();
       return;
     }
     const clash = /@(\d+) story (?:and|or) @(\d+)/.exec(x);
@@ -1033,7 +1046,7 @@ class Ear {
       this.people(mixed[1]).forEach((i) => this.accuse(i, null));
       return this.people(mixed[2]).forEach((i) => this.clear(i));
     }
-    if (has(new RegExp(`^(?: (?:and|or|so|but|def|i|say|said))* (?:ITSNOT|CANTBE|not|NOWAY)(?: (?:ITS|BE|it|like|even|is))* ${names}(?:$|either|or|did|$)`)) || (has(/ ITSNOT /) && who.length && !rooms.length)) {
+    if (has(new RegExp(`^(?: (?:and|or|so|but|def|i|say|said))* (?:ITSNOT|CANTBE|not|NOWAY|wasnt|isnt)(?: (?:ITS|BE|it|like|even|is))* ${names}(?:$|either|or|did|$)`)) || (has(/ ITSNOT /) && who.length && !rooms.length)) {
       who.forEach((i) => this.clear(i));
       this.subject = who[0] ?? this.subject;
       return;
@@ -1105,6 +1118,7 @@ class Ear {
       x = `${x.slice(0, but.index)} `;
       rooms = this.rooms(x);
     }
+    if (!rooms.length) return;
     const has = (re: RegExp) => re.test(x);
     const lead = x.slice(0, Math.max(1, x.search(/#|THERE/)));
     const here = rooms.map((r) => r.id);
@@ -1112,6 +1126,7 @@ class Ear {
     if (new RegExp(` (?:${NOT}|ITSNOT|CANTBE) `).test(lead)) {
       if (who.length && !has(/ saw /) && !/ (?:i|me|we) /.test(lead)) {
         this.add({ k: 'notIn', who: this.id(who[0]), room });
+        if (this.told === who[0] && this.toldRooms.includes(room)) this.accuse(who[0], null);
         this.about(who[0]);
       }
       this.room = room;
@@ -1120,7 +1135,7 @@ class Ear {
     if (has(/ (?:nobody|lights?|doors?|everyone|someone|sabotage|if|task bar|close|closed|call|fix) /) && !who.length) return void (this.room = room);
     const dead = this.victim >= 0 && who.length === 1 && who[0] === this.victim;
     const living = who.filter((i) => i !== this.victim);
-    if (has(/ (?:body|dead) /) || (has(/ (?:found|report) /) && !living.length) || (has(/ (?:ITS|it) (?:(?:was|is|in|at|near|on|by|just|over|outside) )*(?:#|THERE)/) && !who.length) || (dead && !iSaw && !has(/ (?:went|left|going|with|near @) /) && !has(/ i /))) {
+    if (has(/ (?:body|dead) /) || (has(/ (?:found|report) /) && !living.length) || (has(/ (?:ITS|it) (?:(?:was|is|in|at|near|on|by|just|over|outside) )*(?:#|THERE)/) && !who.length) || (dead && !iSaw && !has(/ (?:went|left|going|with|near @|ago|alive|follow) /) && !has(/ i /))) {
       if (!(who.length && has(/ found @/) && living.length && !has(/ body /))) {
         this.add({ k: 'body', room });
         this.room = room;
@@ -1147,7 +1162,7 @@ class Ear {
       return;
     }
     if (/@x/.test(x) || iSaw) return void (this.room = room);
-    const plain = x.trim().split(' ').every((w) => /^[#%]/.test(w) || (/ing$/.test(w) && /%/.test(x)) || /^(?:i|me|we|us|am|is|was|were|in|on|at|near|to|from|went|going|left|doing|and|with|scan|task|then|my|alone|both|between|got|by|between|did|finish|start|started|walk|because|outside|THERE|do|there|of|have|side|way|area|back|all|together|along|stay|stayed|for|some|other|task|kept|keep|spawn|spawned|ended|checking|checked|check|watching|passing|pass|past|through|table|towards|toward|into|inside|top|bottom|wall|hallway|#x|try|trying|looking|afk|out|off|so|now|cant|see|first|also|only|by|myself|entered|come)$/.test(w));
+    const plain = x.trim().split(' ').every((w) => /^[#%]/.test(w) || (/ing$/.test(w) && /%/.test(x)) || /^(?:i|me|we|us|am|is|was|were|in|on|at|near|to|from|went|going|left|doing|and|with|scan|task|then|my|alone|both|between|got|by|between|did|finish|start|started|walk|because|outside|THERE|do|there|of|have|side|way|area|back|all|together|along|stay|stayed|for|some|other|task|kept|keep|spawn|spawned|ended|checking|checked|check|watching|passing|pass|past|through|table|towards|toward|into|inside|top|bottom|wall|hallway|#x|try|trying|looking|afk|out|off|so|now|cant|see|first|also|only|by|myself|entered|come|thru|via|vitals|lights?|map|room)$/.test(w));
     if (mine || ((this.subject === null || this.subject === 'i') && plain)) {
       if (has(/ we /) && this.named && this.topic >= 0) this.with(this.topic, here[here.length - 1]);
       const early = p.link === 'BEFORETHAT' || p.link === 'after';

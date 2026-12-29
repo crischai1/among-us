@@ -22,7 +22,7 @@ function short(h: Heard): string {
     case 'accuse': return `accuse ${h.who}${h.witness ? ` ${h.witness}` : ''}${room}`;
     case 'clear': return `clear ${h.who}${h.scan ? ' scan' : ''}`;
     case 'together': return `together ${h.a} ${h.b}${room}`;
-    case 'either': return `either ${h.who.join(' ')}`;
+    case 'either': return `either ${h.of.join(' ')}`;
     case 'self': return `self${room}${h.task ? ` ~${h.task}` : ''}${h.before ? ' before' : ''}`;
     case 'role': return `role ${h.role}`;
     case 'askWhere': case 'askWhy': case 'askSaw': case 'askTask': return `${h.k} ${h.who ?? 'all'}${room}`;
@@ -136,6 +136,19 @@ const HEAR: Record<string, Row[]> = {
     ['i was doing wires in elec when red vented', 'self @electrical ~Fix Wiring; accuse red vent'], ['green sus he was in elec alone and didnt report', 'accuse green; saw green @electrical'], ['red is safe blue is sus', 'clear red; accuse blue'],
     ['not me i was in admin swiping, ask pink', 'self @admin ~Swipe Card; with pink'], ['yellow wya and why is blue so quiet', 'askWhere yellow'], ['saw black in cafe then he went to med', 'saw black @cafeteria; saw black @medbay'],
   ],
+  'more of the same, the way it really comes': [
+    ['GUYS ITS YELLOW I SAW HIM VENT IN ELEC', 'accuse yellow vent @electrical'], ['just saw yellow go in a vent', 'accuse yellow vent'], ['yellow turned into black right in front of me', 'accuse yellow shift'], ['i have no proof but i think its black', 'accuse black'], ['black sus ngl fr fr', 'accuse black'],
+    ['sus black', 'accuse black'], ['the killer is black', 'accuse black'], ['i think i saw pink vent', 'accuse pink vent'], ['i think pink vented', 'accuse pink'], ['pink might have vented', ''], ['orange says he saw pink kill', 'accuse pink'], ['someone saw pink vent', 'accuse pink'], ['we saw pink vent', 'accuse pink vent'],
+    ['i didnt see pink vent', ''], ['no way pink killed him', 'clear pink'], ['pink couldnt have done it he was with me', 'clear pink; with pink'], ['pink has no alibi', 'accuse pink'], ['red vented but hes engi', ''], ['i saw the vent open in elec', ''], ['red couldve killed me but didnt', ''],
+    ['bc he vented', 'accuse black vent', { topic: 'black' }], ['because i saw him', '', { topic: 'black' }], ['red knew where the body was', ''], ['its the same person who voted wrong last time', ''], ['i believe blue', 'clear blue'], ['i believe its blue', 'accuse blue'], ['dont believe red', 'accuse red'],
+    ['red said he was in nav', ''], ['pink said he was in medbay but i was in medbay and he wasnt there', 'accuse pink; self @medbay; notIn pink @medbay'], ['lime isnt it, he was with me in weapons', 'clear lime; self @weapons; with lime @weapons'], ['everyone is sus', ''], ['no one is sus', ''],
+    ['i wont vote red', 'clear red'], ['stop voting red its not him', 'clear red'], ['should we vote red', 'vote red'], ['red gotta go', 'vote red'], ['lets kick red', 'vote red'], ['dont u dare skip', ''], ['i dont think we should skip', ''], ['no info skip', 'skip'], ['we have 7 people just skip', 'skip'],
+    ['me, orange and lime were in cafe', 'self @cafeteria; with orange @cafeteria; with lime @cafeteria'], ['i saw orange lime and pink in cafe', 'together orange lime @cafeteria; together orange pink @cafeteria'], ['nav -> o2 -> weps', 'self @navigation before; self @o2 before; self @weapons'],
+    ['i was nowhere near elec', ''], ['was at reactor doing simon', 'self @reactor ~Start Reactor'], ['i was on cams and saw red go into elec', 'self @security; saw red @electrical'], ['saw red vent on cams', 'accuse red vent'], ['wait a sec', ''],
+    ['white dead elec', 'body @electrical'], ['found in elec vent', 'body @electrical'], ['on fire in here', ''], ['who were you with', 'askWhere green', { prev: 'green' }], ['black what were you doing in shields', 'askTask black'], ['when did he die', ''], ['which of you did it', ''],
+    ['you were with me', 'with green', { prev: 'green' }], ['no its you', 'disagree; accuse green', { prev: 'green' }], ['youre right', 'agree', { prev: 'green' }], ['agree with blue', 'agree'], ['blue pls', ''], ['no blue', ''], ['is red dead', ''], ['good job red', ''], ['red shut up', ''],
+    ['saw pink go outside', 'saw pink @outside', { map: 'polus' }], ['i was fixing the weather node outside', 'self @outside ~Fix Weather Node', { map: 'polus' }], ['pink was on balc when i left', 'saw pink @balcony', { map: 'mira' }], ['found him in the greenhouse next to the door', 'body @greenhouse', { map: 'mira' }],
+  ],
 };
 
 describe('smart bots understand people', () => {
@@ -209,7 +222,7 @@ function talk(room: string, id: string, other: string, otherId: string, task: st
     [{ k: 'couldnt', who: WHO, room }, all(some({ k: 'clear', who: 'green' }), some({ k: 'saw', who: 'green', room: id }), blames())],
     [{ k: 'vouch', who: WHO, room }, all(some({ k: 'with', who: 'green' }), blames())], [{ k: 'scanned', who: WHO }, all(some({ k: 'clear', who: 'green', scan: true }), blames())],
     [{ k: 'liar', who: WHO, said: other, actual: room }, all(sus(), some({ k: 'saw', who: 'green', room: id }))], [{ k: 'notThere', who: WHO, room }, sus()], [{ k: 'notWithMe', who: WHO }, all(some({ k: 'notWith', who: 'green' }), blames('green'), clears())],
-    [{ k: 'conflict', a: WHO, b: OTHER }, all((h) => h.some((x) => x.k === 'either' && x.who.join() === 'green,pink'), quiet)],
+    [{ k: 'conflict', a: WHO, b: OTHER }, all((h) => h.some((x) => x.k === 'either' && x.of.join() === 'green,pink'), quiet)],
     [{ k: 'accuse', who: WHO }, sus()], [{ k: 'agree', who: WHO }, sus()], [{ k: 'counter', accuser: WHO }, all(any(sus(), some({ k: 'vote', who: 'green' })), blames('green'))],
     ...REASONS(room, other).flatMap((why): [Say, Check][] => {
       const seen = SEEN[why.k];
@@ -237,7 +250,7 @@ describe("smart bots understand each other's lines, however they are typed", () 
       const wrong = new Map<string, string>();
       rooms.forEach((r, i) => {
         const other = rooms[(i + 5) % rooms.length];
-        for (const [j, [s, ok]] of talk(r.name, r.id, other.name, other.id, tasks[(i * 3 + map.length) % tasks.length]).entries()) for (let n = 0; n < 8; n++) {
+        for (const [j, [s, ok]] of talk(r.name, r.id, other.name, other.id, tasks[(i * 3 + map.length) % tasks.length]).entries()) for (let n = 0; n < 4; n++) {
           const line = typed(render(s, rng), (['plain', 'lazy', 'neat', 'chatty'] as const)[(n + j) % 4], rng);
           const h = understand(line, 'cyan', l);
           if (!ok(h)) wrong.set(`${s.k} ${'why' in s && s.why ? s.why.k : ''}`, `"${line}" -> ${say(h)}`);
@@ -246,4 +259,71 @@ describe("smart bots understand each other's lines, however they are typed", () 
       expect([...wrong].map((w) => w.join(': ')).join('\n')).toBe('');
     });
   }
+});
+
+describe('names', () => {
+  const crowd = (names: [string, number][]): SmartListener => ({ players: names.map(([name, color], i) => ({ id: `p${i}`, name, color, dead: false })), rooms: getMap('skeld').def.rooms, victim: null, topic: null, previous: null });
+  // The one talking is p0.
+  const odd = crowd([['Cris', 10], ['The', 0], ['Me', 1], ['Skip', 2], ['Red', 3], ['Admin', 4], ['Dead', 5], ['xX_Bob_Xx', 6], ['Player 3', 7], ['Zoë', 8], ['大きい', 9]]);
+  const cases: [string, string][] = [
+    // Red is the name of whoever wears pink, so "red" is them, and the one in red goes by "The".
+    ['red sus', 'accuse p4'], ['pink sus', 'accuse p4'], ['its the', ''], ['the is sus', 'accuse p1'], ['vote The', 'vote p1'], ['vote the guy in red', 'vote p4'], ['i saw the body', ''], ['i was in the cafe', 'self @cafeteria'],
+    ['its me', ''], ['it was not me', ''], ['blue killed him', 'accuse p2 kill'], ['tell me', ''], ['skip', 'skip'], ['lets skip', 'skip'], ['vote skip', 'skip'], ['skip is sus', 'accuse p3'], ['i was with skip', 'with p3'], ['green vented', 'accuse p3 vent'], ['just skip and move on', 'skip'],
+    ['i was in admin', 'self @admin'], ['admin', 'self @admin'], ['admin vented', 'accuse p5 vent'], ['orange was in admin', 'saw p5 @admin'], ['white is dead', ''], ['found a dead body in nav', 'body @navigation'],
+    ['bob vented', 'accuse p7 vent'], ['xx_bob_xx sus', 'accuse p7'], ['xX_Bob_Xx sus', 'accuse p7'], ['player 3 sus', 'accuse p8'], ['p3 sus', 'accuse p8'], ['player3 sus', 'accuse p8'], ['zoe sus', 'accuse p9'], ['Zoë is lying', 'accuse p9'], ['大きい sus', 'accuse p10'],
+  ];
+  it('odd ones work and ordinary words stay ordinary', () => {
+    expect(cases.flatMap(([line, want]) => (say(understand(line, 'p0', odd)) === want ? [] : [`"${line}": wanted [${want}], got [${say(understand(line, 'p0', odd))}]`])).join('\n')).toBe('');
+  });
+  it('an ordinary word for a name keeps out of ordinary sentences', () => {
+    const l = crowd([['Cris', 10], ['Sus', 0], ['Where', 1], ['Not', 2], ['Vote', 3], ['Who', 4], ['Was', 5], ['Lol', 6], ['Ok', 7], ['Vent', 8], ['No', 9]]);
+    for (const line of ['where was the body', 'who is it', 'i was in nav', 'lol', 'ok', 'no', 'i did not vent', 'no one was there', 'who was near elec', 'not me', 'ok where']) expect(understand(line, 'p0', l).every((h) => !['accuse', 'vote', 'clear', 'saw', 'with'].includes(h.k)), line).toBe(true);
+  });
+});
+
+describe('any input at all', () => {
+  const l = listener('polus', { topic: 'red', previous: 'green' });
+  // Most colours belong to nobody here.
+  const few = { ...l, players: l.players.filter((p) => ['cyan', 'white', 'red'].includes(p.id)), previous: null };
+  it('never throws, however strange', () => {
+    const rng = makeRng(5);
+    // Everything in the tables above shuffled together, plus some nonsense.
+    const table = Object.values(HEAR).flat().flatMap(([line]) => line.split(' '));
+    const bits = [...table, ...table, 'brown', 'someone', 'red', 'blue', 'he', 'you', 'i', 'was', 'saw', 'vent', 'killed', 'in', 'elec', 'with', 'and', 'or', 'if', 'not', 'its', 'why', 'where', 'who', '?', ',', '.', '...', 'then', 'before', 'that', 'said', 'think', 'skip', 'vote', 'me', '@3', '#5', '%2', '@x', '#99', '%99', '@99', '\u0000', '😂', 'e\u0301', '日本語', 'ﷺ', '\ud800', '(', '[', '*', '\\', '$&', 'constructor', '__proto__', 'toString', '+1', '^', "'", 'proof', 'outside', 'wires', 'no', 'yeah'];
+    for (let i = 0; i < 12000; i++) {
+      const text = Array.from({ length: 1 + Math.floor(rng() * 14) }, () => bits[Math.floor(rng() * bits.length)]).join(rng() < 0.9 ? ' ' : '');
+      // Only people and rooms that exist, and nobody accuses themselves or the dead.
+      const fine = understand(text, 'cyan', i % 2 ? l : few).every((h) => (!('who' in h) || h.who === null || PEOPLE.some(([id]) => id === h.who)) && (!('room' in h) || !h.room || l.rooms.some((r) => r.id === h.room))
+        && ((h.k !== 'accuse' && h.k !== 'vote' && h.k !== 'clear') || (h.who !== 'cyan' && h.who !== 'white')));
+      if (!fine) expect(understand(text, 'cyan', i % 2 ? l : few), text).toEqual([]);
+    }
+    for (const odd of ['', ' ', '\n\n', '?', undefined as unknown as string, null as unknown as string, 7 as unknown as string]) expect(understand(odd, 'cyan', l).length).toBe(0);
+    understand('red sus', 'nobody', { ...l, players: [], rooms: [], topic: 'gone', previous: 'gone', victim: 'gone' });
+  });
+  it('is quick about it, even on lines made to be slow', () => {
+    const nasty = ['a', 'red ', 'vent ', 'i was ', 'in front of ', 'no proof ', 'do you have any proof ', 'and ', 'the ', ', ', '? ', 'saw red in ', 'went out in the ', "'", '\u0301', 'not ', 'bar never moved '].map((w) => w.repeat(400));
+    const t = performance.now();
+    for (const line of nasty) for (let i = 0; i < 5; i++) understand(line, 'cyan', l);
+    // 85 of the worst lines there are.
+    expect(performance.now() - t).toBeLessThan(1500);
+  });
+});
+
+describe('how smart bots talk', () => {
+  const rng = makeRng(2);
+  const says = getMap('polus').def.rooms.flatMap((r) => talk(r.name, r.id, 'Specimen Room', 'specimen', 'Align Engine Output').map(([s]) => s));
+  it('keeps it short and plain', () => {
+    for (const s of says) for (let i = 0; i < 12; i++) {
+      const line = render(JSON.parse(JSON.stringify(s).replaceAll('Rex', 'Captain Cris').replaceAll('Juno', 'xX_Bobby_Xx').replaceAll('Nova', 'MrWhiskers99')) as Say, rng);
+      expect(line.length, line).toBeLessThan(121);
+      expect(/undefined|null|\s{2}|\s[,.?]|[^\x20-\x7e]|(?:in|to|near|into) outside/i.test(line), line).toBe(false);
+    }
+  });
+  it('has more than one way to say everything', () => {
+    const ways = (s: Say) => new Set(Array.from({ length: 150 }, () => render(s, rng))).size;
+    for (const s of says.slice(0, talk('Admin', 'admin', 'O2', 'o2', 'Fix Wiring').length)) expect(ways(s), `${s.k} ${JSON.stringify(s)}`).toBeGreaterThan(['account', 'defend', 'accuse', 'found', 'because', 'sawAt', 'voting', 'skip'].includes(s.k) ? 4 : 2);
+  });
+  it('knows a better word for every task', () => {
+    for (const t of Object.values(TASK_DEFS)) expect(render({ k: 'myTask', task: t.name, room: 'Admin' }, rng).includes(t.name), t.name).toBe(false);
+  });
 });

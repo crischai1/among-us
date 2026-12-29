@@ -100,7 +100,7 @@ export function render(s: Say, rng: Rng): string {
   let best = phrase(s, rng);
   // Long names and a lot to tell: look for a shorter way to put it, then leave out the small stuff.
   for (let i = 0; i < 6 && best.length > LONGEST; i++) {
-    const t = phrase(i > 3 && s.k === 'account' ? { ...s, saw: undefined } : s, rng);
+    const t = phrase(i > 3 && s.k === 'account' ? { ...s, saw: undefined } : i > 3 && s.k === 'found' ? { ...s, last: undefined } : s, rng);
     if (t.length < best.length) best = t;
   }
   return best;
