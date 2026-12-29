@@ -205,7 +205,7 @@ const PHRASES: [RegExp, string | ((...m: string[]) => string)][] = [
   [/ (?:no wait|wait no|no sorry|sorry no|(?:sorry |no |wait )?i (?:mean|meant)|correction)(?: ,)?(?: no)?(?: i (?:mean|meant))?(?= (?:ITS|ITSNOT|@|#|he|not) ?)/g, ' CORRECT'], [/ ([^ ]+) (?:no|actually|(?<=@\w+ )sorry) (?=(?:ITS (?:@|he )|vote @|@\w+ (?:[,.]|$)))/g, ' $1 CORRECT '],
   // Places around things.
   [/ in ?front(?: of)?(?: (?:my|me|us|everyone|all|you|he|@\w+|his|your))?(?: (?:own|very|face|eyes|screen|of|you|us))*(?= )/g, ' '],
-  [/ kill by /g, ' KILLEDBY '], [/ (?:(?:right|just) )?(?:next to|close to|close by(?= [@#%a-z])|on top of|by|outside of|out of) (?=[@#%a-z])/g, (m) => (/out of $/.test(m) && !/outside/.test(m) ? m : ' near ')],
+  [/ kill by /g, ' KILLEDBY '], [/ (?:(?:right|just) )?(?:next to|close to|close by(?= [@#%a-z])|on top of|by|outside of|out of) (?=[@#%a-z])(?!(?:lol|lmao|lmfao|rofl|haha|hahaha|tbh|ngl|imo|btw|rn|fr|bro|bruh|though|tho|earlier|before|then|and|but|so) )/g, (m) => (/out of $/.test(m) && !/outside/.test(m) ? m : ' near ')],
   [/ close(?: by)?(?= (?:[,.?]|$))/g, ' THERE'], [/ close by (?!@|#|%|the |a |his |my |your )/g, ' THERE '],
   [/ (?:on|at|near|with|over)(?: (?:the|his|your|a|dead|@\w+))* body /g, ' ATBODY '], [/ dead body /g, ' body '],
   [/ (?:locations|locs|positions|whereabouts) /g, ' where everyone '], [/ believe (?=(?:@\w+|he|you) (?:[,.]|$|and|because|so|he|on))/g, ' trust '], [/ believe (?:in )?/g, ' think '],
@@ -552,8 +552,8 @@ class Ear {
     let s = line;
     // "Yeah, it's red": backs up the last speaker as well as saying something.
     let lead: 'agree' | 'disagree' | null = null;
-    const yes = /^ (?:(?:oh|ok|okay|well|lol|can|i|@\w+|he) )*(?:yes|true|same)(?: [,.])? (?!story)/.exec(s);
-    const no = /^ (?:(?:oh|ok|okay|well|lol|what \?|@\w+) )*(?:no|false|cap|NOWAY|NOTTRUE|lie|ITS lie)(?: [,.] | (?=@|ITS|i |he |we |you |me |#))/.exec(s);
+    const yes = /^ (?:(?:oh|ok|okay|so|well|lol|can|i|@\w+|he) )*(?:yes|true|same)(?: [,.])? (?!story)/.exec(s);
+    const no = /^ (?:(?:oh|ok|okay|so|well|lol|what \?|@\w+) )*(?:no|false|cap|NOWAY|NOTTRUE|lie|ITS lie)(?: [,.] | (?=@|ITS|i |he |we |you |me |#))/.exec(s);
     if (yes || no) {
       lead = yes ? 'agree' : 'disagree';
       s = ` ${s.slice((yes ?? no)![0].length)} `.replace(/ {2,}/g, ' ');

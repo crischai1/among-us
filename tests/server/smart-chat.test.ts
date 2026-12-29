@@ -139,6 +139,8 @@ const HEAR: Record<string, Row[]> = {
     ['nice job guys', ''], ['if red is safe then its fine', ''], ['lights were off', ''], ['i need one more task', ''], ['the green house one', ''], ['????', ''], ['😂😂😂', ''],
   ],
   'a lot at once': [
+    // The bots end their own lines like this. Passing by isn't where they ended up.
+    ['lower engine then electrical. mia can vouch. rex was in lower engine when i went by lol', 'self @electrical; self @lowerEngine before; with blue; saw green @lowerEngine'], ['rex was in admin when i went by tbh', 'saw green @admin'], ['i was by admin', 'self @admin'],
     ['i was in nav, found white in weapons, saw red run towards o2', 'self @navigation; body @weapons; saw red @o2'], ['red and blue were with me so its green or pink', 'with red; with blue; either green pink'],
     ['i was doing wires in elec when red vented', 'self @electrical ~Fix Wiring; accuse red vent'], ['green sus he was in elec alone and didnt report', 'accuse green; saw green @electrical'], ['red is safe blue is sus', 'clear red; accuse blue'],
     ['not me i was in admin swiping, ask pink', 'self @admin ~Swipe Card; with pink'], ['yellow wya and why is blue so quiet', 'askWhere yellow'], ['saw black in cafe then he went to med', 'saw black @cafeteria; saw black @medbay'],
@@ -328,6 +330,29 @@ describe("smart bots understand each other's lines, however they are typed", () 
       expect([...wrong].map((w) => w.join(': ')).join('\n')).toBe('');
     });
   }
+});
+
+describe('the way a bot ends its sentences', () => {
+  it('changes nothing about what they mean', () => {
+    const rng = makeRng(3);
+    const wrong = new Map<string, string>();
+    for (const map of ['skeld', 'mira', 'polus'] as const) {
+      const l = listener(map);
+      const [room, other] = l.rooms;
+      for (const [s] of talk(room.name, room.id, other.name, other.id, 'Fix Wiring')) for (let n = 0; n < 10; n++) {
+        const line = render(s, rng);
+        if (/[?!]$/.test(line)) continue;
+        // A lost "yeah" does no harm.
+        const heard = (t: string) => say(understand(t, 'cyan', l).filter((h) => h.k !== 'agree'));
+        const plain = heard(line);
+        for (const odd of [`${line} lol`, `${line} tbh`, `ok so ${line}`]) {
+          const got = heard(odd);
+          if (got !== plain) wrong.set(`${s.k} ${odd.replace(line, '...')}`, `"${odd}": [${got}], not [${plain}]`);
+        }
+      }
+    }
+    expect([...wrong.values()].join('\n')).toBe('');
+  }, 60_000);
 });
 
 describe('every task on every map', () => {
