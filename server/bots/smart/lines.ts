@@ -130,7 +130,7 @@ function phrase(s: Say, rng: Rng): string {
       case 'faked': return p(`${they} ${were} faking tasks ${at(r.room)}`, `${they} faked a task ${at(r.room)}, the bar didn't move`, `${they} stood at a task ${at(r.room)} and the bar never went up`);
       case 'lied': return p(`${they} said ${word(r.said)} but i saw them ${at(r.actual)}`, `${they} lied about ${word(r.said)}, they were ${at(r.actual)}`, `${they} said ${word(r.said)} and that's not true, they were ${at(r.actual)}`);
       case 'madeUp': return p(`${they} said they were with me and they weren't`, `${they} made up being with me`, `${they} used me as an alibi but wasn't with me`);
-      case 'story': return p(`${their} story doesn't match what ${r.other} said`, ...(name ? [] : [`their story and ${r.other}'s don't add up`]), `${their} story keeps changing, ${r.other} said something else`, `what ${they} said doesn't fit with ${r.other}'s story`);
+      case 'story': return p(`${their} story doesn't match what ${r.other} said`, ...(name ? [] : [`their story and ${r.other}'s don't add up`]), `${their} story and ${r.other}'s don't match`, `what ${they} said doesn't fit with ${r.other}'s story`);
       case 'accused': return r.saw === 'kill' ? p(`${r.by} saw ${them} kill`, `${r.by} says they saw ${them} kill`, `${r.by} literally saw ${them} do it`)
         : r.saw ? p(`${r.by} saw ${them} ${r.saw === 'vent' ? 'vent' : 'shapeshift'}`, `${r.by} says ${they} ${r.saw === 'vent' ? 'vented' : 'shapeshifted'}`)
         : p(...(name ? [`${r.by} thinks its ${name} too`, `${r.by} was saying ${name} as well`] : [`${r.by} thinks so too`, `${r.by} said the same`]), `even ${r.by} thinks its ${them}`);
