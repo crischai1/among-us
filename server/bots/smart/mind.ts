@@ -201,7 +201,7 @@ export class SmartMind {
   // ---- listening ----
 
   hear(from: string, name: string, text: string, now: number): void {
-    const { w, book } = this;
+    const { w } = this;
     this.chat.push({ name, text });
     this.lastChatAt = now;
     this.spoke.set(from, (this.spoke.get(from) ?? 0) + 1);
@@ -215,7 +215,6 @@ export class SmartMind {
     }
     if (!own) this.crossCheck();
     this.previous = from;
-    void book;
   }
 
   private take(from: string, h: Heard, now: number): void {
