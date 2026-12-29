@@ -84,6 +84,9 @@ export class SmartMind {
   private bodyRoom: string | null = null;
   private bodyAsked = false;
   private story: Account | null = null;
+  /** What was known when it was made up, and whether we've started to tell it. */
+  private storyFor = '';
+  private toldStory = false;
 
   private pending: { idea: Idea; text: string | null; at: number } | null = null;
   private quietUntil = 0;
@@ -157,9 +160,12 @@ export class SmartMind {
     this.book.death(this.victim, where, null, this.startedAt);
   }
 
-  /** What we say we were doing. Worked out once, so the answer never changes. */
+  /** What we say we were doing. Once it's out, the answer never changes. Until then, a lie may still take in what others say. */
   private get account(): Account {
     const { w, mem, ctx } = this;
+    const known = `${this.bodyRoom}:${this.placed.length}:${this.claims.size}`;
+    if (w.impostor && !this.toldStory && known !== this.storyFor) this.story = null;
+    this.storyFor = known;
     this.story ??= w.impostor ? cover(w, mem, ctx.task, this.startedAt, ctx.killRooms, this.reporter ? null : this.bodyRoom, this.placed, this.rng) : truth(w, mem, ctx.task, this.startedAt);
     return this.story;
   }
@@ -709,6 +715,7 @@ export class SmartMind {
       if (!this.said.has(text.toLowerCase())) break;
     }
     this.said.add(text.toLowerCase());
+    if (['account', 'defend', 'myTask', 'nothing'].includes(idea.say.k)) this.toldStory = true;
     const think = idea.prio >= 80 ? this.me.reaction + this.rng() * 900 : this.me.reaction + 400 + this.rng() * 3800;
     const pending = { idea, text: text as string | null, at: now + think + (text.length / TYPING_CPS) * 1000 * this.me.pace };
     this.pending = pending;
