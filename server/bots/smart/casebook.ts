@@ -93,8 +93,8 @@ export class Casebook {
       const key = `saw:${p.kind}:${p.who}`;
       if (!once(key)) continue;
       const room = w.roomName(p.room) ?? 'the hallway';
-      // With a shapeshifter about, who it looked like proves less.
-      const doubt = p.kind === 'vent' && w.engineersPossible ? 0.35 : p.kind === 'shift' ? 0.02 : this.shifters ? 0.1 : 0.003;
+      // Nobody talks us out of what we saw. Though with a shapeshifter about, who it looked like proves less.
+      const doubt = p.kind === 'vent' && w.engineersPossible ? 0.35 : p.kind === 'shift' ? 0.02 : this.shifters ? 0.1 : 0;
       judge.note(key, (imp) => (imp(p.who) ? 1 : doubt));
       this.because(key, p.who, p.kind === 'kill' ? { k: 'kill', victim: w.name(p.other), room } : p.kind === 'vent' ? { k: 'vent', room } : { k: 'shift', as: w.name(p.other) });
     }

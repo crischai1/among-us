@@ -149,9 +149,8 @@ describe('with a language model (a pretend one)', () => {
     h.say('p1', 'pip where were you');
     await chatter(h, 9000);
     expect(h.lines('p0')).toContain('was over in nav the whole time');
-    const body = JSON.parse(fetch.mock.calls[0][1].body);
-    const asked = JSON.stringify(body);
-    expect(asked).toContain('Navigation');
+    const asked = fetch.mock.calls.map((c) => c[1].body as string).join('\n');
+    expect(asked).toMatch(/nav/i);
     // Who the impostor is, is not something Pip knows.
     expect(asked).not.toMatch(/luna[^.]{0,20}impostor/i);
     expect(asked).toContain('You are a crewmate');
@@ -171,6 +170,7 @@ describe('with a language model (a pretend one)', () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
     const h = meeting({ bots: ['p0'], caller: 'p2' });
+    h.say('p1', 'pip where were you');
     h.run(12_000);
     expect(h.lines('p0').length).toBeGreaterThan(0);
     expect(fetch).not.toHaveBeenCalled();

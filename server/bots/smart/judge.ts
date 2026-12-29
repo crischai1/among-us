@@ -8,8 +8,8 @@
 /** How well a possible set of impostors explains one thing that happened (any positive scale). */
 export type Fit = (isImpostor: (id: string) => boolean) => number;
 
-/** Nothing seen or heard is ever completely certain (people misread, mistype and make things up). */
-const FLOOR = 1e-6;
+/** Nothing is ever completely impossible, or two such things at once would leave nobody at all. */
+const FLOOR = 1e-9;
 
 export class Judge {
   private readonly at = new Map<string, number>();
@@ -47,7 +47,7 @@ export class Judge {
 
   /** Settled for good: they are (or aren't) an impostor. */
   settle(id: string, impostor: boolean): void {
-    this.note(`settled:${id}`, (imp) => (imp(id) === impostor ? 1 : FLOOR / 100));
+    this.note(`settled:${id}`, (imp) => (imp(id) === impostor ? 1 : 0));
   }
 
   /** `n` times as likely if they're an impostor as if they aren't. */
