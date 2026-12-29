@@ -11,8 +11,11 @@ import { doorSegs } from '../../shared/sim/movement';
 import { hasLineOfSight } from '../../shared/sim/visibility';
 import { F_GHOST, isImpostorRole, type PrivState, type PubState } from '../../shared/types';
 
-/** What reached one bot, in order: a message from the server, or its turn to act. */
-type Step = { now: number; msg?: string };
+/**
+ * What reached one bot, in order: a message from the server, or its turn to act.
+ * `after`: the message is the answer to the nth thing it did in the turn before it, and came while it was still busy.
+ */
+type Step = { now: number; msg?: string; after?: number };
 
 /** Play a whole game between smart bots, writing down everything some of them got and did. */
 function record(map: MapId, seed: number, extra: Partial<GameSettings> = {}) {
@@ -22,18 +25,22 @@ function record(map: MapId, seed: number, extra: Partial<GameSettings> = {}) {
   const got = new Map<string, Step[]>(ids.map((id) => [id, []]));
   const did = new Map<string, string[]>(ids.map((id) => [id, []]));
   let now = 1_000_000;
+  let turn: { id: string; sent: number } | null = null;
   const g: Game = new Game({ players: ids.map((id, i) => ({ id, name: BOT_NAMES[i], color: i })), settings, seed, now }, (id, msg) => {
-    got.get(id)!.push({ now: g?.now ?? now, msg: JSON.stringify(msg) });
+    got.get(id)!.push({ now: g?.now ?? now, msg: JSON.stringify(msg), after: turn?.id === id ? turn.sent : undefined });
     brains.get(id)!.onMessage(msg, g?.now ?? now);
   });
   for (const [id, b] of brains) b.begin(id, settings, ids.length);
   g.beforeTick = () => {
     for (const [id, b] of brains) {
       got.get(id)!.push({ now: g.now });
+      turn = { id, sent: 0 };
       b.tick(g.now, (msg) => {
         did.get(id)!.push(`${Math.round(g.now)} ${JSON.stringify(msg)}`);
+        turn!.sent++;
         g.handle(id, msg, g.now);
       });
+      turn = null;
     }
   };
   const end = now + 12 * 60_000;
@@ -48,9 +55,23 @@ function replay(r: ReturnType<typeof record>, id: string, edit: (msg: ServerMess
   b.begin(id, r.settings, r.ids.length);
   const out: string[] = [];
   const send = (now: number) => (msg: ClientMessage) => void out.push(`${Math.round(now)} ${JSON.stringify(msg)}`);
-  for (const s of r.got.get(id)!) {
-    if (s.msg) b.onMessage(edit(JSON.parse(s.msg), s.now), s.now);
-    else b.tick(s.now, send(s.now));
+  const steps = r.got.get(id)!;
+  const hear = (s: Step) => b.onMessage(edit(JSON.parse(s.msg!), s.now), s.now);
+  for (let i = 0; i < steps.length; i++) {
+    const s = steps[i];
+    if (s.msg) {
+      hear(s);
+      continue;
+    }
+    const answers: Step[] = [];
+    while (steps[i + 1]?.after !== undefined) answers.push(steps[++i]);
+    let sent = 0;
+    b.tick(s.now, (msg) => {
+      send(s.now)(msg);
+      sent++;
+      while (answers.length && answers[0].after! <= sent) hear(answers.shift()!);
+    });
+    answers.forEach(hear);
   }
   return out;
 }
