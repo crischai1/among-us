@@ -95,6 +95,67 @@ describe('smart crewmates in a meeting', () => {
     expect(h.brain('p0').book!.couldnt('p5', 'p4')).toBe(false);
   });
 
+  it('keep judging a killer whose connection drops just as the meeting starts', () => {
+    for (const drop of [false, true]) {
+      const h = smartGame({ p5: 'impostor' }, ['p0', 'p1', 'p2'], { votingTime: 30 });
+      h.run(REVEAL_MS + 6000);
+      if (drop) h.g.setConnected('p5', false);
+      h.run(100);
+      h.g.startMeeting('emergency', h.p('p3'), null);
+      h.run(3300);
+      expect(odds(h, 'p0', 'p5'), `dropped ${drop}`).toBeGreaterThan(0.1);
+      h.say('p3', 'i saw luna vent in electrical');
+      h.run(2000);
+      if (drop) h.g.setConnected('p5', true);
+      h.run(50_000, () => h.g.meeting?.stage === 'results');
+      expect(['p0', 'p1', 'p2'].map((id) => h.p(id).vote), `dropped ${drop}`).toEqual(['p5', 'p5', 'p5']);
+    }
+  });
+
+  it('cope with someone leaving in the middle of a meeting', () => {
+    const h = meeting({ bots: ['p0', 'p1'], roles: { p5: 'impostor', p6: 'impostor' }, n: 9, settings: { impostors: 2 }, caller: 'p2' });
+    h.say('p2', 'luna sus');
+    h.run(1000);
+    h.g.removePlayer('p5');
+    h.run(1000);
+    expect(odds(h, 'p0', 'p6')).toBeGreaterThan(0.1);
+    h.run(150_000, () => h.g.meeting?.stage === 'results');
+    expect(['p0', 'p1'].map((id) => h.p(id).vote)).not.toContain('p5');
+  });
+
+  it("believe one engineer who was seen in a vent, but not two when there's only one", () => {
+    const h = meeting({ bots: ['p0'], n: 8, caller: 'p2', settings: { engineerCount: 1, engineerChance: 100 } });
+    const mem = h.brain('p0').mem;
+    mem.proofs.push({ who: 'p1', kind: 'vent', room: 'admin', at: h.g.now, other: null }, { who: 'p3', kind: 'vent', room: 'admin', at: h.g.now, other: null });
+    h.brain('p0').book!.gather();
+    const caught = odds(h, 'p0', 'p1');
+    h.say('p1', 'im engineer');
+    h.run(100);
+    const excused = odds(h, 'p0', 'p1');
+    expect(excused).toBeLessThan(caught);
+    h.say('p3', 'im engineer');
+    h.run(100);
+    expect(odds(h, 'p0', 'p1')).toBeGreaterThan(excused);
+  });
+
+  it("don't quote the dead, or call someone alone with a victim when they weren't", () => {
+    // Nova, Rex and Echo stood together in Electrical where Pip saw them; then Echo died.
+    const h = meeting({ bots: ['p0'], at: { p0: 'electrical', p1: 'electrical', p2: 'electrical', p4: 'electrical', p5: 'electrical' }, caller: 'p3' });
+    const book = h.brain('p0').book!;
+    h.brain('p0').mem.track.set('p4', h.brain('p0').mem.track.get('p4')!.slice(0, -3));
+    const c = book.death('p4', 'electrical', null, h.g.now);
+    const why = c.reasons.get('p1');
+    expect(why?.k === 'lastWith' && why.alone).not.toBe(true);
+    h.say('p2', 'nova sus');
+    h.run(100);
+    expect(book.reasons('p1').some((r) => r.why.k === 'accused')).toBe(true);
+    h.p('p2').alive = false;
+    h.p('p2').knownDead = true;
+    h.g.markPub();
+    h.run(300);
+    expect(book.reasons('p1').some((r) => r.why.k === 'accused')).toBe(false);
+  });
+
   it('answer when asked where they were, with the place they really were', () => {
     const h = meeting({ bots: ['p0'], at: { p0: 'navigation' }, caller: 'p2' });
     h.say('p1', 'pip where were you');
