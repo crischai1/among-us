@@ -1,9 +1,13 @@
 import type { BotLevel } from '../../../shared/settings';
 import { BotBrain } from '../BotBrain';
+import type { Mind } from '../BotBrain';
+import type { Context } from '../meeting';
 import type { BotWorld } from '../world';
+import { Casebook } from './casebook';
 import { SmartCrew } from './crew';
 import { SmartImpostor } from './impostor';
 import { SmartMemory } from './memory';
+import { SmartMind } from './mind';
 
 /**
  * A bot that thinks harder: it remembers who was where and when, reasons about
@@ -14,6 +18,38 @@ export class SmartBrain extends SmartCrew {
   protected override setUp(w: BotWorld): void {
     this.mem = new SmartMemory();
     this.impostor = new SmartImpostor(this, w);
+  }
+
+  /** Opened once we know who's playing. */
+  private get file(): Casebook {
+    if (!this.book) {
+      const w = this.w!;
+      const [book, mem] = [new Casebook(w, this.mem, w.pub!.players.length, w.impostor ? null : w.selfId), this.mem];
+      if (!w.impostor) {
+        mem.judge = book.judge;
+        mem.hunch = (id, n) => book.hunch(id, n);
+      }
+      this.book = book;
+    }
+    return this.book;
+  }
+  book: Casebook | null = null;
+
+  protected override look(w: BotWorld, now: number): void {
+    const file = this.file;
+    super.look(w, now);
+    if (!w.impostor && w.alive) file.gather();
+  }
+
+  protected override newMind(w: BotWorld, ctx: Context, now: number): Mind {
+    return new SmartMind(w, this.mem, this.me, ctx, this.rng, now, this.file);
+  }
+
+  protected override onPhase(w: BotWorld, now: number): void {
+    const out = w.pub!.phase === 'ejection' ? w.pub!.ejection?.ejectedId : null;
+    if (out) this.file.out.add(out);
+    super.onPhase(w, now);
+    if (this.phase === 'playing') this.file.newRound();
   }
 }
 

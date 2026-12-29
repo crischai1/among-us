@@ -25,6 +25,8 @@ export interface SimOptions extends Matchup {
   settings: Partial<GameSettings>;
   /** Keep the story of the game: chat, kills, votes. */
   story?: boolean;
+  /** Called when a vote has been counted, with everything there is to know. */
+  probe?: (g: Game, brains: ReadonlyMap<string, BotBrain>) => void;
 }
 
 export interface MeetingRecord {
@@ -213,6 +215,7 @@ export function playGame(o: SimOptions): GameRecord {
         else rec.wrong++;
       }
       rec.meetings.push(r);
+      o.probe?.(g, brains);
       tell(`VOTES ${Object.entries(m.votes).map(([v, t]) => `${who(g.byId.get(v)!)}>${t === 'skip' ? 'skip' : who(g.byId.get(t)!)}`).join('  ')} => ${out ? `${who(out)} out` : 'nobody'}`);
     }
     // Sabotage

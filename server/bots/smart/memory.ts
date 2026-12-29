@@ -32,6 +32,10 @@ export class SmartMemory extends Memory {
   readonly track = new Map<string, Fix[]>();
   /** Everyone else who could have seen us this round, and where we were then, oldest first. */
   readonly seenBy: Glimpse[] = [];
+  /** Body -> when we came across it. */
+  readonly foundAt = new Map<number, number>();
+  /** Where small changes of heart go once there's a casebook to put them in. */
+  hunch: ((id: string, n: number) => void) | null = null;
   private readonly glimpsed = new Map<string, number>();
   /** Weighs the evidence. Until it's set, gut feeling works like a plain bot's. */
   judge: Judge | null = null;
@@ -41,10 +45,12 @@ export class SmartMemory extends Memory {
     this.track.clear();
     this.seenBy.length = 0;
     this.glimpsed.clear();
+    this.foundAt.clear();
   }
 
   override observe(w: BotWorld, now: number, attention: number, rng: Rng): SeenBody[] {
     const found = super.observe(w, now, attention, rng);
+    for (const b of found) this.foundAt.set(b.id, now);
     if (!w.alive) return found;
     this.fix(w.selfId, w.x, w.y, w, now);
     const sight = w.crewVision(now);
@@ -64,6 +70,11 @@ export class SmartMemory extends Memory {
     const last = t[t.length - 1];
     if (last && now - last.at < FIX_MS && dist(last.x, last.y, x, y) < FIX_STEP) return;
     t.push({ at: now, x, y, room: w.placeId(x, y) });
+  }
+
+  override add(id: string, n: number): void {
+    super.add(id, n);
+    this.hunch?.(id, n);
   }
 
   /** Same scale as before (0 neutral, 60 and up solid), but worked out by the judge. */
