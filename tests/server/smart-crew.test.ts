@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Casebook } from '../../server/bots/smart/casebook';
 import { SmartMover } from '../../server/bots/smart/crew-mover';
 import { nextTask } from '../../server/bots/smart/crew-route';
 import { pointGoal } from '../../server/bots/nav';
@@ -181,20 +182,19 @@ describe('sabotage, side by side', () => {
 });
 
 describe('the button', () => {
-  it('gets pressed over something new, not over what everyone already heard', () => {
-    for (const fresh of [true, false]) {
+  it('gets pressed over something new they saw themselves, not over old news or gossip', () => {
+    for (const [what, pressed] of [['seen', true], ['heard', false], ['old', false]] as const) {
       const h = smartGame({ p5: 'impostor' }, ['p0'], quiet);
-      let odds = fresh ? 0 : 80;
-      h.brain('p0').mem.susOf = (id) => (id === 'p5' ? odds : 0);
-      h.run(REVEAL_MS + 4000);
+      const learn = () => (h.brain('p0') as unknown as { file: Casebook }).file.against(what === 'heard' ? 'gossip:p5' : 'absent:p5', 'p5', 1e4, { k: 'noAlibi' });
+      h.run(REVEAL_MS - 200);
+      if (what === 'old') learn();
+      h.run(4200);
       for (const id of ['p1', 'p2', 'p3', 'p4', 'p5']) h.pins.set(id, spot('navigation'));
       h.put('p0', spot('storage').x, spot('storage').y);
-      // (The judge is replaced along with the memory's idea of who's who.)
-      h.brain('p0').mem.susOf = (id) => (id === 'p5' ? odds : 0);
       h.run(1000);
-      odds = 80;
+      if (what !== 'old') learn();
       h.run(25_000, () => h.g.phase === 'meeting');
-      expect(h.g.phase, `fresh ${fresh}`).toBe(fresh ? 'meeting' : 'playing');
+      expect(h.g.phase, what).toBe(pressed ? 'meeting' : 'playing');
     }
   });
 });
