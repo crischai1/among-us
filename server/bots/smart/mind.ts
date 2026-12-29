@@ -1,5 +1,7 @@
 import type { ClientMessage } from '../../../shared/protocol';
+import { colorOf } from '../../../shared/colors';
 import { pick, type Rng } from '../../../shared/rng';
+import type { PubPlayer } from '../../../shared/types';
 import { botLine, llmConfig } from '../chat';
 import { typed } from '../lines';
 import type { Context } from '../meeting';
@@ -20,8 +22,6 @@ interface Idea {
   prio: number;
   /** Chance of bothering to say it at all. */
   chance: number;
-  /** The same thing may be said again later. */
-  again?: boolean;
 }
 
 /** Something somebody wants to know from us. */
@@ -38,6 +38,7 @@ const TYPING_CPS = 17;
 const REASONS: [Reason['k'], RegExp][] = [
   ['faked', /\bbar\b|fak(?:e|ed|ing)\b/i], ['story', /\bstor(?:y|ies)\b|add up|said something else/i], ['headed', /(?:right|just) before/i],
   ['lastWith', /alone with|with (?:them|him|her)\b|last (?:i|time) /i], ['only', /only one|nobody else/i], ['noAlibi', /alibi|nobody saw|never said where/i], ['wrongVote', /innocent|for nothing|was wrong/i],
+  ['accused', /\b(?:thinks? (?:so|its)|said the same|was saying|literally saw|says they|saw (?:them|him|her) (?:kill|vent|do|shape))/i], ['confessed', /admitted|confessed|literally said|told everyone/i],
 ];
 /** How far off someone's word may be before it's a lie: people round things up. */
 const LEEWAY = 330;
@@ -70,6 +71,8 @@ export class SmartMind {
   private readonly absent = new Map<string, string>();
   private readonly notWithMe = new Set<string>();
   private readonly engineers = new Set<string>();
+  /** ...and those of them we saw vent. */
+  private readonly excused = new Set<string>();
   private readonly clashes: { a: string; b: string }[] = [];
   private questions: Question[] = [];
   private topic: string | null = null;
@@ -126,8 +129,16 @@ export class SmartMind {
         book.death(p.id, b ? w.placeId(b.x, b.y) : null, b ? { x: b.x, y: b.y } : null, b?.id !== undefined ? mem.foundAt.get(b.id) ?? now : now);
       }
     }
+    // They were by the body because they found it.
+    if (this.victim && this.report) book.judge.forget(`at:${this.victim}:${this.caller}`);
     if (this.reporter && this.report) this.setBody(ctx.bodyRoom);
+    this.roster = this.present();
   }
+
+  private present(): string {
+    return this.w.pub!.players.map((p) => p.dead).join();
+  }
+  private roster = '';
 
   /** Stop talking (the meeting is over). */
   close(): void {
@@ -137,11 +148,17 @@ export class SmartMind {
   // ---- working it out ----
 
   private dead(id: string): boolean {
-    const p = this.w.player(id);
-    return !p || p.dead || p.disconnected;
+    return this.w.player(id)?.dead ?? true;
   }
+  /** Everyone else still in the game, also when their connection just dropped: that's no way out of a vote. */
+  private get others(): PubPlayer[] {
+    return this.w.pub!.players.filter((p) => p.id !== this.w.selfId && !p.dead);
+  }
+  /** What we call someone. Two people can have the same name: then it's their colour. */
   private name(id: string): string {
-    return this.w.name(id);
+    const p = this.w.player(id);
+    const same = p && this.w.pub!.players.filter((o) => o.name.trim().toLowerCase() === p.name.trim().toLowerCase()).length > 1;
+    return same ? colorOf(p.color).name : this.w.name(id);
   }
   private place(id: string | null): string {
     return this.w.roomName(id) ?? 'the hallway';
@@ -353,8 +370,20 @@ export class SmartMind {
           this.engineers.add(from);
           // Fine, as long as no more people say so than there can be.
           const proof = `saw:vent:${from}`;
-          if (book.judge.has(proof)) book.judge.note(proof, (imp) => (imp(from) ? 1 : this.engineers.size <= w.settings.engineerCount ? 0.8 : 0.25));
+          if (book.judge.has(proof)) this.excused.add(from);
+          // One claim too many makes all of them look worse.
+          const likely = this.engineers.size <= w.settings.engineerCount ? 0.8 : 0.25;
+          for (const id of this.excused) book.judge.note(`saw:vent:${id}`, (imp) => (imp(id) ? 1 : likely));
         }
+        break;
+      case 'confess':
+        book.confess(from);
+        this.pointed.set(from, (this.pointed.get(from) ?? new Map()).set(from, null));
+        this.topic = from;
+        break;
+      case 'takeBack':
+        book.takeBack(from);
+        for (const by of this.pointed.values()) by.delete(from);
         break;
       case 'agree':
         if (this.topic && this.pointed.get(this.topic)?.size && this.topic !== from) this.take(from, { k: 'accuse', who: this.topic, witness: null }, now);
@@ -397,12 +426,12 @@ export class SmartMind {
 
   /** Living others, most suspicious first. */
   private ranked(): { id: string; p: number }[] {
-    return this.w.others().map((p) => ({ id: p.id, p: this.book.p(p.id) })).sort((a, b) => b.p - a.p);
+    return this.others.map((p) => ({ id: p.id, p: this.book.p(p.id) })).sort((a, b) => b.p - a.p);
   }
 
   /** Crewmates left beyond the number that loses the game, if the worst is true. */
   private get slack(): number {
-    const alive = this.w.others().length + 1;
+    const alive = this.others.length + 1;
     return alive - 2 * this.ctx.impostorsLeft;
   }
 
@@ -427,7 +456,7 @@ export class SmartMind {
     const mates = heat.filter((o) => w.isMate(o.id));
     const crew = heat.filter((o) => !w.isMate(o.id)).sort((a, b) => Number(b.seen) - Number(a.seen) || b.on - a.on || b.p - a.p);
     // A partner who's been caught red-handed is lost: being the only one not to vote for them is worse.
-    const lost = mates.find((o) => o.seen || o.on >= Math.max(3, w.others().length * 0.5));
+    const lost = mates.find((o) => o.seen || o.on >= Math.max(3, this.others.length * 0.5));
     const last = this.slack <= 2;
     if (lost && !last && !(crew[0]?.seen) && this.roll(`bus:${lost.id}`, 0.45 + (1 - this.me.bold) * 0.35)) return lost.id;
     const top = crew[0];
@@ -493,7 +522,7 @@ export class SmartMind {
     // Accused: answer that before anything else.
     const against = said(w.selfId);
     const acc = this.account;
-    const mine = { room: this.place(acc.room), task: acc.task, with: acc.with && living(acc.with) ? n(acc.with) : undefined, before: acc.before ? this.place(acc.before) : undefined };
+    const mine = { room: this.place(acc.room), task: acc.task, with: acc.with && living(acc.with) && !against?.has(acc.with) ? n(acc.with) : undefined, before: acc.before ? this.place(acc.before) : undefined };
     if (against?.size) {
       const by = [...against].filter(([id]) => living(id));
       const hard = by.find(([, x]) => x && x !== 'fake');
@@ -557,13 +586,15 @@ export class SmartMind {
       else if (this.victim && book.couldnt(id, this.victim) && !mem.proofOn(id)) {
         const at = this.lastSeen(id);
         if (at && at.room !== this.bodyRoom) add(`couldnt:${id}`, 72, at.withMe ? { k: 'vouch', who: n(id), room: this.place(at.room) } : { k: 'couldnt', who: n(id), room: this.place(at.room) });
-      } else if (p >= 0.38) add(`agree:${id}`, 46, { k: 'agree', who: n(id), why: this.fresh(id) }, 0.35 + this.me.trigger * 0.35);
+      } else if (by.size >= 3 && !this.fresh(id) && !this.roll(`chorus:${id}`, 0.35)) continue;
+      else if (p >= 0.38) add(`agree:${id}`, 46, { k: 'agree', who: n(id), why: this.fresh(id) }, 0.35 + this.me.trigger * 0.35);
       else if (!hard && p < 0.25) add(`doubt:${id}`, 36, this.roll(`how:${id}`, 0.5) ? { k: 'askWhy', who: n(id) } : { k: 'doubt', who: n(id) }, 0.3);
     }
 
     // What we think ourselves.
     const top = this.suspect();
-    if (top && !said(top.id)?.has(w.selfId)) add(`accuse:${top.id}`, top.strong ? 61 : 34, { k: 'accuse', who: n(top.id), why: top.why }, top.strong ? 0.9 : 0.55);
+    // Somebody said it already and we've nothing to add: then we just agree (or don't).
+    if (top && !said(top.id)?.has(w.selfId) && (top.why || !said(top.id)?.size)) add(`accuse:${top.id}`, top.strong ? 61 : 34, { k: 'accuse', who: n(top.id), why: top.why }, top.strong ? 0.9 : 0.55);
 
     // Where everybody was.
     if (this.report || imp) {
@@ -598,12 +629,12 @@ export class SmartMind {
       const top = this.ranked()[0];
       if (!top || top.p < 0.34) return null;
       const all = book.reasons(top.id);
-      const why = all.find((r) => !this.told.get(top.id)?.has(r.why.k)) ?? all[0];
+      const why = all.find((r) => !this.told.get(top.id)?.has(r.why.k)) ?? (this.pointed.get(top.id)?.size ? undefined : all[0]);
       // No point naming someone without being able to say why.
       if (!why && top.p < 0.6) return null;
       return { id: top.id, why: why?.why, strong: top.p > 0.5 && !!why && why.weight > 0.5 };
     }
-    const crew = w.others().filter((p) => !w.isMate(p.id));
+    const crew = this.others.filter((p) => !w.isMate(p.id));
     const near = this.frames().find((id) => crew.some((p) => p.id === id));
     if (near && this.bodyRoom && this.roll('frame', 0.4 + this.me.bold * 0.35)) return { id: near, why: { k: 'headed', room: this.place(this.bodyRoom) }, strong: false };
     const hot = crew.map((p) => ({ id: p.id, on: this.pointed.get(p.id)?.size ?? 0 })).sort((a, b) => b.on - a.on)[0];
@@ -675,6 +706,10 @@ export class SmartMind {
     if (now - this.lastTick < 200) return;
     if (!this.lastTick) this.quietUntil = now + 500 + this.rng() * 900;
     this.lastTick = now;
+    // Somebody left in the middle of it.
+    const present = this.present();
+    if (present !== this.roster) this.book.count();
+    this.roster = present;
     this.talk(now, send);
     if (m.stage === 'voting' && this.w.priv!.vote === null) this.vote(now, send);
   }
@@ -734,7 +769,7 @@ export class SmartMind {
     const s = idea.say;
     // Naming someone is a stand: remember it.
     if (s.k === 'accuse' || s.k === 'agree' || s.k === 'voting' || s.k === 'mustVote' || s.k === 'sawKill' || s.k === 'sawVent') {
-      const id = this.w.others().find((p) => p.name === s.who)?.id;
+      const id = this.others.find((p) => this.name(p.id) === s.who)?.id;
       if (id) this.pointed.set(id, (this.pointed.get(id) ?? new Map()).set(this.w.selfId, null));
       if (id) this.lastAccuser = this.w.selfId;
       if (id) for (const k of [`accuse:${id}`, `agree:${id}`]) this.done.add(k);
@@ -748,8 +783,8 @@ export class SmartMind {
     const { w } = this;
     const facts = this.ideas(now).filter((i) => i.prio >= 50 || i.key === 'account').slice(0, 8).map((i) => render(i.say, this.rng));
     return {
-      name: this.name(w.selfId), impostor: w.impostor, teammates: w.others().filter((p) => w.isMate(p.id)).map((p) => p.name),
-      draft, facts, alive: [...w.others().map((p) => p.name), this.name(w.selfId)], chat: this.chat,
+      name: this.name(w.selfId), impostor: w.impostor, teammates: this.others.filter((p) => w.isMate(p.id)).map((p) => p.name),
+      draft, facts, alive: [...this.others.map((p) => p.name), this.name(w.selfId)], chat: this.chat,
     };
   }
 

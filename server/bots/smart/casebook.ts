@@ -203,7 +203,7 @@ export class Casebook {
         const by = last && mine.filter((f) => Math.abs(f.at - last.at) < 1600).sort((a, b) => dist(a.x, a.y, last.x, last.y) - dist(b.x, b.y, last.x, last.y))[0];
         if (last && by && c.to - last.at < 45_000 && dist(by.x, by.y, last.x, last.y) < NEAR) {
           n += 0.7 * Math.exp(-(c.to - last.at) / 25_000);
-          c.reasons.set(id, { k: 'lastWith', victim: w.name(victim), room: w.roomName(last.room) ?? 'the hallway', alone: false });
+          c.reasons.set(id, { k: 'lastWith', victim: w.name(victim), room: w.roomName(last.room) ?? 'the hallway', alone: this.alone(last, id, victim) });
         }
         // Seen close to the scene, or on the way there.
         const close = c.room && mine.map((f) => ({ f, d: this.walk(f.x, f.y, c.room!, c.spot) })).sort((a, b) => a.d - b.d)[0];
@@ -233,6 +233,11 @@ export class Casebook {
     return c;
   }
 
+  /** Nobody else (us included) was near the victim when we last saw them with someone. */
+  private alone(last: Fix, id: string, victim: string): boolean {
+    return ![...this.mem.track].some(([other, t]) => other !== id && other !== victim && t.some((f) => Math.abs(f.at - last.at) < 1600 && dist(f.x, f.y, last.x, last.y) < NEAR * 1.4));
+  }
+
   /** We know for a fact they weren't there when it happened. */
   couldnt(id: string, victim: string): boolean {
     return (this.cases.find((c) => c.victim === victim)?.chance.get(id) ?? 1) < 0.06;
@@ -259,7 +264,7 @@ export class Casebook {
             // It wasn't us. They're lying, or they saw a shapeshifter.
             if (h.witness === 'vent' && this.w.priv?.role === 'engineer') return;
             judge.lean(key('sawme', self), by, this.shifters ? 2.5 : 12);
-            this.because(key('sawme', self), by, { k: 'madeUp' });
+            this.because(key('sawme', self), by, { k: 'framed' });
             return;
           }
           const engineer = h.witness === 'vent' && this.w.engineersPossible;
@@ -293,6 +298,20 @@ export class Casebook {
       }
       default:
     }
+  }
+
+  /** "It was me." Half the time that's a joke, but it isn't nothing. */
+  confess(by: string): void {
+    const key = `said:${this.round}:${by}:confess:${by}`;
+    this.judge.lean(key, by, 7);
+    this.because(key, by, { k: 'confessed' });
+  }
+
+  /** They say they didn't mean it. Swearing to something and then dropping it still looks odd. */
+  takeBack(by: string): void {
+    const mine = this.judge.keys().filter((k) => k.startsWith(`said:${this.round}:${by}:`));
+    if (mine.some((k) => k.split(':')[3] === 'saw')) this.judge.lean(`wobbly:${this.round}:${by}`, by, 1.5);
+    for (const k of mine) if (/^(?:saw|sus|sawme|confess|either)$/.test(k.split(':')[3])) this.judge.forget(k);
   }
 
   /** Something that only speaks against one person, with the reason why. */
@@ -330,7 +349,8 @@ export class Casebook {
   /** What the player count gives away: if there were any more impostors left, the game would be over. */
   count(): void {
     const { w, judge } = this;
-    const alive = w.pub!.players.filter((p) => !p.dead && !p.disconnected).map((p) => p.id);
+    // Someone whose connection dropped for a moment is still in it. Whoever left for good counts as dead.
+    const alive = w.pub!.players.filter((p) => !p.dead).map((p) => p.id);
     const most = Math.floor((alive.length - 1) / 2);
     judge.note('count', (imp) => {
       const n = alive.filter(imp).length;
@@ -366,6 +386,8 @@ export class Casebook {
     for (const [key, m] of this.why) {
       const why = m.get(id);
       if (!why || !this.judge.has(key)) continue;
+      // Nobody "still thinks so" from beyond the grave.
+      if (why.k === 'accused' && !why.saw && this.w.player(key.split(':')[2])?.dead) continue;
       const weight = this.judge.weight(key, id);
       if (weight > 0.15) out.push({ why, key, weight });
     }

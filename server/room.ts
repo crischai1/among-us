@@ -88,9 +88,20 @@ export class ServerRoom {
 
   send(id: string, msg: ServerMessage): void {
     const m = this.members.get(id);
-    if (m?.bot) m.bot.onMessage(msg, this.game?.now ?? 0);
+    if (m?.bot) this.guard(m, () => m.bot!.onMessage(msg, this.game?.now ?? 0));
     else sendWs(m?.ws ?? null, msg);
   }
+
+  /** A bot that trips over something must not take every room on the server down with it. */
+  private guard(m: Member, act: () => void): void {
+    try {
+      act();
+    } catch (e) {
+      if (!this.tripped.has(m.id)) console.error(`Bot ${m.name} failed:`, e);
+      this.tripped.add(m.id);
+    }
+  }
+  private readonly tripped = new Set<string>();
 
   roomState(): RoomState {
     return {
@@ -297,7 +308,7 @@ export class ServerRoom {
     const game = this.game;
     game.beforeTick = () => {
       for (const m of this.members.values()) {
-        m.bot?.tick(game.now, (msg) => game.handle(m.id, msg, game.now));
+        if (m.bot) this.guard(m, () => m.bot!.tick(game.now, (msg) => game.handle(m.id, msg, game.now)));
       }
     };
     // Anyone disconnected at start is left out of the match.

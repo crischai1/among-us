@@ -50,13 +50,16 @@ function record(map: MapId, seed: number, extra: Partial<GameSettings> = {}) {
 }
 
 /** The same bot again with no game behind it: only the messages it was sent, each passed through `edit` first. */
-function replay(r: ReturnType<typeof record>, id: string, edit: (msg: ServerMessage, now: number) => ServerMessage): string[] {
+function replay(r: ReturnType<typeof record>, id: string, edit: (msg: ServerMessage, now: number) => ServerMessage | null): string[] {
   const b = atLevel(new BotBrain(r.seedOf(id)), 'smart');
   b.begin(id, r.settings, r.ids.length);
   const out: string[] = [];
   const send = (now: number) => (msg: ClientMessage) => void out.push(`${Math.round(now)} ${JSON.stringify(msg)}`);
   const steps = r.got.get(id)!;
-  const hear = (s: Step) => b.onMessage(edit(JSON.parse(s.msg!), s.now), s.now);
+  const hear = (s: Step) => {
+    const msg = edit(JSON.parse(s.msg!), s.now);
+    if (msg) b.onMessage(msg, s.now);
+  };
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
     if (s.msg) {
@@ -78,7 +81,7 @@ function replay(r: ReturnType<typeof record>, id: string, edit: (msg: ServerMess
 
 /**
  * Takes away everything that is in the messages but not on the screen: people
- * in the dark or behind walls, and how long a body has been lying there.
+ * in the dark or behind walls, vents used there, and how long a body has been lying there.
  * Worked out here from the rules, not with the bots' own code.
  */
 function screenOnly(settings: GameSettings) {
@@ -86,16 +89,22 @@ function screenOnly(settings: GameSettings) {
   let pub: PubState | null = null;
   let priv: PrivState | null = null;
   let hidden = 0;
-  const edit = (msg: ServerMessage, now: number): ServerMessage => {
+  let onScreen: (x: number, y: number) => boolean = () => true;
+  /** Nothing at all (null) when it's news of something out of sight. */
+  const edit = (msg: ServerMessage, now: number): ServerMessage | null => {
     if (msg.t === 'pub') pub = msg.state;
     if (msg.t === 'priv') priv = msg.state;
+    if (msg.t === 'ev' && (msg.ev.k === 'vent' || msg.ev.k === 'shift') && !onScreen(msg.ev.x, msg.ev.y)) {
+      hidden++;
+      return null;
+    }
     if (msg.t !== 'snap' || !msg.you || !pub || !priv || msg.you[2] & F_GHOST) return msg;
     const [x, y] = msg.you;
     let sight = (isImpostorRole(priv.role) ? settings.impostorVision : settings.crewVision) * VISION_BASE;
     if (!isImpostorRole(priv.role) && pub.sabotage?.kind === 'lights') sight *= 1 - (1 - LIGHTS_VISION_FACTOR) * Math.min(1, Math.max(0, (now - pub.sabotage.startedAt) / LIGHTS_FADE_MS));
     const doors = doorSegs(map, Object.keys(pub.doors));
     const cams = priv.console === 'cams' && !priv.commsDown ? map.cameras : [];
-    const onScreen = (px: number, py: number) => (dist(x, y, px, py) <= sight && hasLineOfSight(x, y, px, py, map.visionGrid, doors)) || cams.some((c) => pointInRect(px, py, c.view));
+    onScreen = (px, py) => (dist(x, y, px, py) <= sight && hasLineOfSight(x, y, px, py, map.visionGrid, doors)) || cams.some((c) => pointInRect(px, py, c.view));
     const out: SnapMessage = {
       ...msg,
       ents: msg.ents.filter((e) => onScreen(e[1], e[2])),
@@ -111,10 +120,8 @@ describe('smart bots only know what a person in their seat would', () => {
   for (const map of ['skeld', 'mira', 'polus'] as MapId[]) {
     it(`${map}: play the same with everything a person couldn't see taken out`, () => {
       const r = record(map, 31, map === 'skeld' ? { engineerCount: 1, engineerChance: 100, scientistCount: 1, scientistChance: 100, shapeshifterCount: 1, shapeshifterChance: 100 } : {});
-      const imps = r.g.players.filter((p) => r.g.isImpostor(p)).map((p) => p.id);
-      const crew = r.ids.filter((id) => !imps.includes(id)).slice(0, 2);
       let hidden = 0;
-      for (const id of [...crew, ...imps]) {
+      for (const id of r.ids) {
         const want = r.did.get(id)!;
         expect(want.length).toBeGreaterThan(200);
         const s = screenOnly(r.settings);

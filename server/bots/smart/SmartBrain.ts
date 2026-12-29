@@ -1,3 +1,4 @@
+import type { ServerMessage } from '../../../shared/protocol';
 import type { BotLevel } from '../../../shared/settings';
 import { BotBrain } from '../BotBrain';
 import type { Mind } from '../BotBrain';
@@ -34,6 +35,11 @@ export class SmartBrain extends SmartCrew {
     return this.book;
   }
   book: Casebook | null = null;
+
+  /** The server hands bots its own lists. A person gets a copy, made when the message was sent, so that's what we take too. */
+  override onMessage(msg: ServerMessage, now: number): void {
+    super.onMessage(msg.t === 'pub' || msg.t === 'priv' ? structuredClone(msg) : msg, now);
+  }
 
   protected override look(w: BotWorld, now: number): void {
     const file = this.file;
