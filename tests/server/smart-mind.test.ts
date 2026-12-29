@@ -71,6 +71,16 @@ describe('smart crewmates in a meeting', () => {
     expect(h.lines('p0').some((t) => /nova/i.test(t)), h.lines('p0').join(' | ')).toBe(true);
   });
 
+  it("don't call someone a liar for naming the wrong room, when they really were together", () => {
+    const h = meeting({ bots: ['p0'], at: { p0: 'navigation', p1: 'navigation' }, caller: 'p2' });
+    const before = odds(h, 'p0', 'p1');
+    h.say('p1', 'i was with pip in shields');
+    h.run(100);
+    expect(odds(h, 'p0', 'p1')).toBeLessThan(before * 1.5);
+    h.run(14_000);
+    expect(h.lines('p0').filter((t) => /with (?:me|them)/i.test(t) && /nova/i.test(t) && /n[o']t/i.test(t))).toEqual([]);
+  });
+
   it("don't take two honest stories for a lie, but notice when they really can't both be true", () => {
     const suspicion = (nova: string, juno: string) => {
       const h = meeting({ bots: ['p0'], at: { p0: 'navigation' }, caller: 'p2' });

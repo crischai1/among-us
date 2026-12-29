@@ -307,7 +307,8 @@ export class SmartMind {
       case 'with':
         if (h.room) this.check(from, h.room);
         if (h.who === self) {
-          if (!w.impostor && !this.wereWith(from, h.room ?? null)) {
+          // Getting the room wrong is no lie about the company.
+          if (!w.impostor && !this.wereWith(from, h.room ?? null) && !this.wereWith(from, null)) {
             this.notWithMe.add(from);
             book.against(`notwithme:${from}`, from, 7, { k: 'madeUp' });
           }
