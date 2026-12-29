@@ -167,8 +167,8 @@ export function cover(
   const bad = new Set([...killRooms, ...(bodyRoom ? [bodyRoom] : [])]);
   const tells = (id: string) => id !== w.selfId && !w.isMate(id) && alive(w, mem, id);
   const seenBy = mem.seenBy.filter((g) => g.at > end - WITNESS_MS && g.at <= end + 500 && tells(g.id));
-  // We found it, so that's where we were, and everybody knows.
-  const found = bodyRoom !== null && m?.kind === 'report' && m.callerId === w.selfId;
+  // We called it in, so that's where we were, and everybody knows.
+  const found = m?.kind === 'report' && m.callerId === w.selfId ? bodyRoom ?? last.room : null;
 
   const score = (id: string): number => {
     let c = rng() * 4;
@@ -199,7 +199,7 @@ export function cover(
     return c;
   };
   const rooms = w.map.def.rooms.filter((r) => !bad.has(r.id) && (!r.outdoor || last.room === r.id)).map((r) => ({ id: r.id, c: score(r.id) }));
-  const room = found ? bodyRoom : rooms.length ? rooms.reduce((a, b) => (b.c > a.c ? b : a)).id : last.room;
+  const room = found ?? (rooms.length ? rooms.reduce((a, b) => (b.c > a.c ? b : a)).id : last.room);
   const visit = walk.filter((s) => s.room === room).at(-1);
 
   // Someone who was really there with us until (almost) the end.
@@ -213,7 +213,7 @@ export function cover(
   const met = passed(w, mem, end, WITNESS_MS).find((p) => p.id !== pal && tells(p.id) && (p.room === room || p.room === stop?.room) && seenBy.some((g) => g.id === p.id));
   return {
     room,
-    task: found ? null : excuse(w, mem, lastTask, room, seenBy.some((g) => g.room === room), rng),
+    task: found !== null ? null : excuse(w, mem, lastTask, room, seenBy.some((g) => g.room === room), rng),
     with: pal,
     before: stop?.room ?? null,
     saw: met ? { who: met.id, room: met.room } : null,
