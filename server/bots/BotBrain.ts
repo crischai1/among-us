@@ -220,10 +220,16 @@ export class BotBrain {
     }
   }
 
+  /** Close enough to tell that it isn't there any more. */
+  protected bodyGone(w: BotWorld, body: SeenBody, now: number): boolean {
+    void now;
+    return !w.snap!.bodies.some((b) => b[0] === body.id) && dist(w.x, w.y, body.x, body.y) < REPORT_RANGE;
+  }
+
   /** Walk over and report. Returns false when it's not ours to report any more. */
   reportTick(body: SeenBody, now: number, readyAt: number): boolean {
     const w = this.w!;
-    if (!w.snap!.bodies.some((b) => b[0] === body.id) && dist(w.x, w.y, body.x, body.y) < REPORT_RANGE) return false;
+    if (this.bodyGone(w, body, now)) return false;
     if (dist(w.x, w.y, body.x, body.y) <= REPORT_RANGE - 8 && w.clearSight(w.x, w.y, body.x, body.y)) {
       if (now >= readyAt) {
         this.reportedFrom = w.placeId(body.x, body.y);

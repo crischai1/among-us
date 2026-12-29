@@ -7,7 +7,7 @@ import { TASK_DEFS, taskReady } from '../../../shared/rules/tasks';
 import type { SabotageState, TaskView } from '../../../shared/types';
 import { BotBrain } from '../BotBrain';
 import { pointGoal } from '../nav';
-import type { BotWorld, Seen } from '../world';
+import type { BotWorld, Seen, SeenBody } from '../world';
 import { SmartMover } from './crew-mover';
 import { nextTask, walkTo } from './crew-route';
 import type { SmartMemory } from './memory';
@@ -132,6 +132,11 @@ export class SmartCrew extends BotBrain {
   }
 
   // ---- crew ----
+
+  /** Only once we can see the spot: being near it on the other side of a wall tells us nothing. */
+  protected override bodyGone(w: BotWorld, body: SeenBody, now: number): boolean {
+    return w.canSee(body.x, body.y, now) && !w.bodies(now).some((b) => b.id === body.id);
+  }
 
   private readList(w: BotWorld): void {
     if (!w.priv!.commsDown) this.list = w.priv!.tasks;
