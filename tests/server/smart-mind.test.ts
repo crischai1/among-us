@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { REVEAL_MS } from '../../shared/constants';
 import type { Role } from '../../shared/types';
 import { smartGame, spot } from './botHarness';
@@ -124,5 +124,55 @@ describe('smart impostors in a meeting', () => {
       expect(h.lines('p5').join(' ')).not.toMatch(/taco/i);
       expect(h.lines('p6').join(' ')).not.toMatch(/luna/i);
     }
+  });
+});
+
+describe('with a language model (a pretend one)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  /** Let time pass while the pretend network answers. */
+  const chatter = async (h: H, ms: number) => {
+    for (let t = 0; t < ms; t += 200) {
+      h.run(200);
+      await new Promise((r) => setImmediate(r));
+    }
+  };
+
+  it('puts the line in its words, and never sends it anything the bot does not know', async () => {
+    vi.stubEnv('BOT_LLM_KEY', 'not-a-real-key');
+    const fetch = vi.fn().mockImplementation(async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: 'was over in nav the whole time' } }] }) }));
+    vi.stubGlobal('fetch', fetch);
+    const h = meeting({ bots: ['p0'], at: { p0: 'navigation' }, caller: 'p2' });
+    h.say('p1', 'pip where were you');
+    await chatter(h, 9000);
+    expect(h.lines('p0')).toContain('was over in nav the whole time');
+    const body = JSON.parse(fetch.mock.calls[0][1].body);
+    const asked = JSON.stringify(body);
+    expect(asked).toContain('Navigation');
+    // Who the impostor is, is not something Pip knows.
+    expect(asked).not.toMatch(/luna[^.]{0,20}impostor/i);
+    expect(asked).toContain('You are a crewmate');
+  });
+
+  it('falls back to its own line when the model fails', async () => {
+    vi.stubEnv('BOT_LLM_KEY', 'not-a-real-key');
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')));
+    const h = meeting({ bots: ['p0'], at: { p0: 'navigation' }, caller: 'p2' });
+    h.say('p1', 'pip where were you');
+    await chatter(h, 9000);
+    expect(h.lines('p0').some((t) => /nav/i.test(t)), h.lines('p0').join(' | ')).toBe(true);
+  });
+
+  it('makes no calls at all without a key', () => {
+    vi.stubEnv('BOT_LLM_KEY', '');
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const h = meeting({ bots: ['p0'], caller: 'p2' });
+    h.run(12_000);
+    expect(h.lines('p0').length).toBeGreaterThan(0);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

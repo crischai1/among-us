@@ -67,7 +67,9 @@ export function LobbyHud() {
           )}
           {(isHost || room.members.some((m) => m.bot)) && (
             <div className="beta-note">
-              <span className="beta-tag">BETA</span> Bots chat, lie and vote, but may misread what you type.
+              <span className="beta-tag">BETA</span> Bots chat, lie and vote, but may misread what you type. Level:{' '}
+              {room.settings.botLevel === 'smart' ? 'Smart' : 'Classic'}
+              {isHost && ' (change it in Settings)'}.
             </div>
           )}
         </div>

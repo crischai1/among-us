@@ -187,19 +187,20 @@ export class Casebook {
     for (const id of this.judge.ids) {
       if (id === victim || w.player(id)?.dead) continue;
       const free = this.freeTime(id, c);
-      let n = 0.02 + free;
+      // Someone nobody can place is a better bet than someone seen now and then: impostors keep out of sight.
+      let n = 0.02 + (free >= 1 ? 1.3 : free);
       const mine = (mem.track.get(id) ?? []).filter((f) => f.at >= c.from - 12_000 && f.at <= c.to);
       if (free > 0.02) {
         // With the victim the last time we saw them.
         const by = last && mine.filter((f) => Math.abs(f.at - last.at) < 1600).sort((a, b) => dist(a.x, a.y, last.x, last.y) - dist(b.x, b.y, last.x, last.y))[0];
         if (last && by && c.to - last.at < 45_000 && dist(by.x, by.y, last.x, last.y) < NEAR) {
-          n += 1.6 * Math.exp(-(c.to - last.at) / 25_000);
+          n += 0.7 * Math.exp(-(c.to - last.at) / 25_000);
           c.reasons.set(id, { k: 'lastWith', victim: w.name(victim), room: w.roomName(last.room) ?? 'the hallway' });
         }
         // Seen close to the scene, or on the way there.
         const close = c.room && mine.map((f) => ({ f, d: this.walk(f.x, f.y, c.room!, c.spot) })).sort((a, b) => a.d - b.d)[0];
         if (close && close.d < 320) {
-          n += 1.3 * Math.exp(-close.d / 260);
+          n += 0.25 * Math.exp(-close.d / 260);
           if (!c.reasons.has(id)) c.reasons.set(id, { k: 'headed', room: w.roomName(c.room) ?? 'the hallway' });
         }
       } else c.reasons.delete(id);
