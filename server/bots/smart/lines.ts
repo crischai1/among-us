@@ -92,6 +92,9 @@ const TASK_WORDS: Record<string, string[]> = {
   'Inspect Sample': ['doing the sample', 'inspecting the sample'],
 };
 
+/** Reasons that point at somebody all by themselves. */
+const PLAIN_ENOUGH = new Set<Reason['k']>(['kill', 'vent', 'shift', 'atBody', 'faked', 'lied', 'madeUp']);
+
 /** One way of saying it. Every line has to survive a round trip through `understand()`. */
 export function render(s: Say, rng: Rng): string {
   let best = phrase(s, rng);
@@ -127,10 +130,10 @@ function phrase(s: Say, rng: Rng): string {
       case 'faked': return p(`${they} ${were} faking tasks ${at(r.room)}`, `${they} faked a task ${at(r.room)}, the bar didn't move`, `${they} stood at a task ${at(r.room)} and the bar never went up`);
       case 'lied': return p(`${they} said ${word(r.said)} but i saw them ${at(r.actual)}`, `${they} lied about ${word(r.said)}, they were ${at(r.actual)}`, `${they} said ${word(r.said)} and that's not true, they were ${at(r.actual)}`);
       case 'madeUp': return p(`${they} said they were with me and they weren't`, `${they} made up being with me`, `${they} used me as an alibi but wasn't with me`);
-      case 'story': return p(`${their} story doesn't match what ${r.other} said`, `${their} story and ${r.other}'s don't add up`, `what ${they} said doesn't fit with ${r.other}'s story`);
+      case 'story': return p(`${their} story doesn't match what ${r.other} said`, ...(name ? [] : [`their story and ${r.other}'s don't add up`]), `${their} story keeps changing, ${r.other} said something else`, `what ${they} said doesn't fit with ${r.other}'s story`);
       case 'accused': return r.saw === 'kill' ? p(`${r.by} saw ${them} kill`, `${r.by} says they saw ${them} kill`, `${r.by} literally saw ${them} do it`)
         : r.saw ? p(`${r.by} saw ${them} ${r.saw === 'vent' ? 'vent' : 'shapeshift'}`, `${r.by} says ${they} ${r.saw === 'vent' ? 'vented' : 'shapeshifted'}`)
-        : p(`${r.by} thinks so too`, `${r.by} said the same`, `even ${r.by} thinks its ${them}`);
+        : p(...(name ? [`${r.by} thinks its ${name} too`, `${r.by} was saying ${name} as well`] : [`${r.by} thinks so too`, `${r.by} said the same`]), `even ${r.by} thinks its ${them}`);
       case 'wrongVote': return p(`${they} got ${r.victim} voted out and ${r.victim} was innocent`, `${they} ${were} so sure about ${r.victim} and that was wrong`, `${they} pushed the vote on ${r.victim} for nothing`);
       case 'defended': return p(`${they} kept defending ${r.impostor}`, `${they} stood up for ${r.impostor} and look how that went`, `${they} said ${r.impostor} was safe and it was the impostor`);
       case 'noAlibi': return p(`${they} still ${name ? 'has' : 'have'} no alibi`, `nobody saw ${them} anywhere`, `${they} never said where they were`);
@@ -162,7 +165,7 @@ function phrase(s: Say, rng: Rng): string {
       if (s.again) return p(`${s.who} vented last round too, i saw it`, `still saying it, ${s.who} vented ${at(s.room)}`, `i saw ${s.who} vent ${at(s.room)} earlier, please vote ${s.who}`);
       return p(`${s.who} vented ${at(s.room)}`, `i saw ${s.who} vent ${at(s.room)}`, `${s.who} just used the vent ${at(s.room)}`, `caught ${s.who} venting ${at(s.room)}`, `its ${s.who}, they came out of the vent ${at(s.room)}`);
     case 'sawShift':
-      if (s.again) return p(`i saw ${s.who} shapeshift earlier`, `${s.who} is the shapeshifter, i said that already`, `still ${s.who}, i saw them shift into ${s.as}`);
+      if (s.again) return p(`i saw ${s.who} shapeshift earlier`, `${s.who} is the shapeshifter, i already said i saw them shift`, `still ${s.who}, i saw them shift into ${s.as}`);
       return p(`${s.who} shapeshifted into ${s.as}`, `i saw ${s.who} shapeshift into ${s.as} ${at(s.room)}`, `${s.who} just turned into ${s.as} ${at(s.room)}`, `${s.who} is the shapeshifter, saw them change into ${s.as}`);
     case 'found': {
       const base = p(`found ${s.victim} ${at(s.room)}`, `body ${at(s.room)}`, `${s.victim} is dead ${at(s.room)}`, `just walked ${out(s.room) ? 'outside' : `into ${word(s.room)}`} and found ${s.victim}`, `its ${s.victim}, body was ${at(s.room)}`);
@@ -174,7 +177,7 @@ function phrase(s: Say, rng: Rng): string {
       return more ? `${base}, ${more}` : p(base, `${base}, didn't see anyone`, `${base}. nobody around`);
     }
     case 'button':
-      if (s.who && s.why) return p(`i called it, ${why(s.why, s.who)}`, `had to press it. ${s.who} sus, ${why(s.why)}`, `called it because of ${s.who}, ${why(s.why)}`);
+      if (s.who && s.why) return p(`i called it, ${s.who} is sus. ${why(s.why)}`, `had to press it. ${s.who} sus, ${why(s.why)}`, `called it because of ${s.who}, ${why(s.why)}`, `its about ${s.who}, ${why(s.why)}`);
       if (s.who) return p(`i called it, ${s.who} is sus`, `had to press it, its about ${s.who}`, `we need to talk about ${s.who}`);
       return p('i called it, we need to talk', 'pressed the button, too quiet', 'called it so we can compare stories', 'i pressed it, lets go over where everyone was');
     case 'vitals': return p(`${s.victim} died on vitals and nobody reported`, `vitals say ${s.victim} is dead`, `checked vitals, ${s.victim} is dead somewhere`, `${s.victim} is dead on vitals, no report`);
@@ -206,7 +209,10 @@ function phrase(s: Say, rng: Rng): string {
     case 'accuse':
       if (s.why) return p(`${s.who} sus, ${why(s.why)}`, `i think its ${s.who}, ${why(s.why)}`, `its ${s.who}, ${why(s.why)}`, `my guess is ${s.who}, ${why(s.why)}`, `pretty sure its ${s.who}. ${why(s.why)}`, `i don't trust ${s.who}, ${why(s.why)}`);
       return p(`${s.who} is kinda sus ngl`, `${s.who} has been acting weird`, `i don't trust ${s.who}`, `my guess is ${s.who}`, `${s.who} sus`, `i think its ${s.who}`);
-    case 'because': return p(`because ${why(s.why, s.who)}`, `${why(s.why, s.who)}, thats why`, `${why(s.why, s.who)}. seems sus to me`, `well, ${why(s.why, s.who)}. thats sus`, `${s.who} is sus because ${why(s.why)}`);
+    case 'because':
+      // Something they were seen doing speaks for itself. The rest needs the name with it.
+      if (PLAIN_ENOUGH.has(s.why.k)) return p(`because ${why(s.why, s.who)}`, `${why(s.why, s.who)}, thats why`, `${why(s.why, s.who)}. seems sus to me`, `well, ${why(s.why, s.who)}. thats sus`, `${s.who} is sus because ${why(s.why)}`);
+      return p(`${s.who} is sus because ${why(s.why)}`, `i don't trust ${s.who}, ${why(s.why)}`, `${why(s.why)}, thats why i think its ${s.who}`, `well, ${s.who} is weird. ${why(s.why)}`, `i think its ${s.who} because ${why(s.why)}`);
     case 'agree':
       if (s.why) return p(`yeah its ${s.who}, ${why(s.why)}`, `agreed, ${s.who} sus. ${why(s.why)}`, `i think its ${s.who} too, ${why(s.why)}`, `${s.who} makes sense, ${why(s.why)}`, `yep ${s.who} is sus, ${why(s.why)}`);
       return p(`yeah ${s.who} is sus`, `i think its ${s.who} too`, `${s.who} makes sense`, `agreed, its ${s.who}`, `same, i was gonna say ${s.who}`);
