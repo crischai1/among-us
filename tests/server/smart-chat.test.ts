@@ -1,10 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { typed } from '../../server/bots/lines';
 import { render, type Reason, type Say } from '../../server/bots/smart/lines';
 import { understand, type Heard, type SmartListener } from '../../server/bots/smart/listen';
 import { getMap } from '../../shared/map';
 import { makeRng } from '../../shared/rng';
-import { TASK_DEFS } from '../../shared/rules/tasks';
+import { TASK_DEFS, taskName } from '../../shared/rules/tasks';
 import type { MapId } from '../../shared/settings';
 
 /** Ids are the colours people wear, so the tables read like chat. Cyan is the one talking, White is dead. */
@@ -149,6 +150,57 @@ const HEAR: Record<string, Row[]> = {
     ['you were with me', 'with green', { prev: 'green' }], ['no its you', 'disagree; accuse green', { prev: 'green' }], ['youre right', 'agree', { prev: 'green' }], ['agree with blue', 'agree'], ['blue pls', ''], ['no blue', ''], ['is red dead', ''], ['good job red', ''], ['red shut up', ''],
     ['saw pink go outside', 'saw pink @outside', { map: 'polus' }], ['i was fixing the weather node outside', 'self @outside ~Fix Weather Node', { map: 'polus' }], ['pink was on balc when i left', 'saw pink @balcony', { map: 'mira' }], ['found him in the greenhouse next to the door', 'body @greenhouse', { map: 'mira' }],
   ],
+  'giving themselves up': [
+    ['im the impostor', 'confess'], ['i killed white', 'confess'], ['it was me', 'confess'], ['i did it', 'confess'], ['vote me', 'confess'], ['vote me out', 'confess'], ['ok you got me', 'confess'],
+    ['why would i kill him', ''], ['if i was impostor id have killed you', ''], ['if i was impostor', ''], ['you think im the impostor?', ''], ['dont vote me', ''], ['who said it was me', ''],
+    ['it was me who found the body', ''], ['im the imposter?', ''], ['vote me and you lose', ''], ['if you vote me you lose', ''], ['i would never kill white', ''], ['i killed nobody', ''], ['i killed no one', ''],
+    ['i didnt do it', ''], ['its me or pink', ''], ['its me pink', ''], ['why would i vote me', ''], ['you guys are voting me lol', ''], ['everyone voting me is dumb', ''], ['if u vote me out its gg', ''],
+    ['black kill me', ''], ['imagine if i was imp', ''], ['i wish i was imp', ''], ['im not imp', ''], ['am i the imp?', ''], ['pink thinks im the imp', ''], ['pink thinks i killed white', ''], ['pink says i did it', ''],
+    ['black accused me and im not the imp', ''], ['last game i was imp', ''], ['i was imp last round', ''], ['fine it was me', 'confess'], ['yes im the impostor', 'confess'], ['i am the impostor', 'confess'],
+    ['ok ok i killed white', 'confess'], ['yeah i killed him so what', 'confess'], ['i killed white in elec', 'confess'], ['you caught me', 'confess'], ['just vote me out already', 'confess'], ['u can vote me', 'confess'],
+    ['pink said he didnt do it', ''], ['pink said im imp', ''], ['pink said black is imp', ''],
+  ],
+  'taking it back': [
+    ['jk', 'takeBack'], ['just kidding', 'takeBack'], ['im joking', 'takeBack'], ['i made it up', 'takeBack'], ['nvm its not pink', 'clear pink; takeBack'], ['nvm', 'takeBack'], ['wait no i was wrong', 'takeBack'],
+    ['ok maybe not red', 'clear red; takeBack'], ['misclick sorry', ''], ['not kidding its pink', 'accuse pink'], ['no joke it was pink', 'accuse pink'], ['you must be joking', ''], ['are you kidding me', ''],
+    ['is this a joke', ''], ['i kill people for a living jk', 'takeBack'], ['ok i lied', 'takeBack'], ['i lied about pink', 'clear pink; takeBack'], ['wait im wrong', 'takeBack'],
+    ['wait nvm it was yellow', 'accuse yellow; takeBack'], ['pink vented jk', 'takeBack'], ['its pink jk', 'takeBack'], ['pink is sus, nvm', 'takeBack'], ['pink is sus nvm its black', 'accuse black; takeBack'],
+    ['nvm skip', 'skip; takeBack'], ['nvm vote pink', 'takeBack; vote pink'],
+  ],
+  'putting it right': [
+    ['i didn\'t', ''], ['nobody votes me', ''], ['i thought pink was sus but its yellow', 'accuse yellow'], ['pink killed yellow no wait it was orange', 'accuse orange kill'], ['yellow didnt see anything', ''],
+    ['i didnt see yellow', ''], ['it wasnt me', ''], ['it wasnt me it was pink', 'accuse pink'], ['its not me', ''], ['thats me', ''], ['black voted me', ''], ['i vented', 'role engineer'], ['guilty as charged lol', ''],
+    ['my mistake', ''], ['sorry pink', ''], ['im sorry pink its not you', 'clear pink'], ['i didnt make it up', ''], ['im not making this up', ''], ['why would i make that up', ''],
+    ['you made that up', 'accuse pink', { prev: 'pink' }], ['black vented, wait no yellow', 'accuse yellow vent'], ['black killed white i mean yellow', 'accuse yellow kill'], ['i was in cafe i mean nav', 'self @navigation'],
+    ['body in elec sorry i meant storage', 'body @storage'], ['black i mean yellow', 'accuse yellow'], ['its black no its yellow', 'accuse yellow'], ['its black actually its yellow', 'accuse yellow'],
+    ['vote black actually vote yellow', 'vote yellow'], ['vote black no wait yellow', 'vote yellow'], ['i saw black in nav no wait it was yellow', 'saw yellow @navigation'], ['i was with black sorry yellow', 'with yellow'],
+    ['i thought black was sus but he was with me', 'with black'], ['i thought it was black but its def yellow', 'accuse yellow'], ['i was gonna vote black but yellow is way more sus', 'accuse yellow'],
+    ['i was gonna say black but he scanned', 'clear black scan'], ['black seemed sus but its yellow', 'accuse yellow'], ['i was sure it was black but it was yellow', 'accuse yellow'],
+    ['it was black not yellow', 'accuse black; clear yellow'], ['it was black, not yellow', 'accuse black; clear yellow'], ['i saw black vent not yellow', 'accuse black vent'], ['i saw black and yellow but not pink', ''],
+    ['black was in nav but not yellow', 'saw black @navigation'], ['black was with me but not yellow', 'with black'], ['i was with black and not yellow', 'with black'],
+    ['i trust black but not yellow', 'accuse yellow; clear black'], ['i trust black not yellow', 'accuse yellow; clear black'], ['vote black not yellow', 'vote black'], ['i can vouch for black but not yellow', 'clear black'],
+    ['black is sus but not yellow', 'accuse black; clear yellow'], ['black is clear but not yellow', 'clear black'], ['black is sus sorry pink', 'accuse black'], ['black vented i caught him', 'accuse black vent'],
+    ['caught black venting', 'accuse black vent'], ['i caught pink in elec', 'saw pink @electrical'],
+  ],
+  'what others say about me': [
+    ['im not lying', ''], ['yellow you didnt see me do anything', ''], ['pink made it up', 'accuse pink'], ['pink is lying i never vented', 'accuse pink'], ['pink said he saw me vent and thats a lie', 'accuse pink'],
+    ['pink said they saw me kill white thats a lie', 'accuse pink'], ['pink said it was him', 'accuse pink'], ['pink said its not him', ''], ['pink admitted it was black', 'accuse black'], ['pink confessed', 'accuse pink'],
+    ['pink said hes imp', 'accuse pink'], ['pink literally said its him', 'accuse pink'], ['pink admitted to killing white', 'accuse pink'], ['pink admitted he killed white', 'accuse pink'],
+    ['pink just confessed vote pink', 'accuse pink; vote pink'], ['pink confessed in chat lol', 'accuse pink'],
+  ],
+  'a bit of everything': [
+    ['okay i admit it it was me', 'confess'], ['ngl im the imp vote me', 'confess'], ['you got me', 'confess'], ['im imposter and i killed white lmao', 'confess'], ['im not the impostor bro', ''],
+    ['nobody is voting me right', ''], ['if i was imp id have killed you already', '', { prev: 'green' }], ['you guys think im the impostor?', ''], ['jk jk', 'takeBack'], ['im kidding about pink', 'clear pink; takeBack'],
+    ['sorry i meant orange not pink', 'accuse orange; clear pink'], ['scratch that its orange', 'accuse orange; takeBack'], ['my bad it wasnt pink', 'clear pink; takeBack'], ['i was wrong about pink', 'clear pink; takeBack'],
+    ['wait no its orange', 'accuse orange'], ['not pink i meant black', 'accuse black; clear pink'], ['i thought it was pink but he was with me', 'with pink'], ['at first i thought lime but no its yellow', 'accuse yellow'],
+    ['pink vented wait no it was black', 'accuse black vent'], ['i saw black kill, sorry i mean orange', 'accuse orange kill'], ['saw lime in cafe but not yellow', 'saw lime @cafeteria'],
+    ['i was with lime not yellow', 'with lime'], ['lime was in cafe, yellow wasnt', 'notIn yellow @cafeteria; saw lime @cafeteria'], ['only saw lime', ''], ['i saw everyone except yellow', ''],
+    ['everyone was in cafe except yellow', ''], ['yellow is lying about seeing me vent', 'accuse yellow'], ['yellow says i vented but i cant even vent', ''], ['yellow you didnt see me kill anyone stop lying', 'accuse yellow'],
+    ['yellow made that up', 'accuse yellow'], ['yellow just confessed', 'accuse yellow'], ['yellow basically admitted it', 'accuse yellow'], ['yellow said hes the impostor', 'accuse yellow'],
+    ['uploading in admin', 'self @admin ~Download Data'], ['i was accepting power in shields', 'self @shields ~Divert Power'], ['grabbing the watering can in storage', 'self @storage ~Water Plants', { map: 'mira' }],
+    ['i filled the jug in boiler then office', 'self @boiler ~Replace Water Jug before; self @office', { map: 'polus' }], ['was turning on the weather node', 'self ~Fix Weather Node', { map: 'polus' }],
+    ['green was the last one to see white alive', 'together green white'],
+  ],
 };
 
 describe('smart bots understand people', () => {
@@ -171,7 +223,7 @@ const WHO = 'Rex';
 const OTHER = 'Juno';
 const VICTIM = 'Nova';
 const REASONS = (room: string, said: string): Reason[] => [
-  { k: 'kill', victim: VICTIM, room }, { k: 'vent', room }, { k: 'shift', as: OTHER }, { k: 'atBody', victim: VICTIM }, { k: 'lastWith', victim: VICTIM, room }, { k: 'headed', room }, { k: 'faked', room }, { k: 'lied', said, actual: room }, { k: 'madeUp' },
+  { k: 'kill', victim: VICTIM, room }, { k: 'vent', room }, { k: 'shift', as: OTHER }, { k: 'atBody', victim: VICTIM }, { k: 'lastWith', victim: VICTIM, room, alone: true }, { k: 'lastWith', victim: VICTIM, room, alone: false }, { k: 'framed' }, { k: 'confessed' }, { k: 'headed', room }, { k: 'faked', room }, { k: 'lied', said, actual: room }, { k: 'madeUp' },
   { k: 'story', other: OTHER }, { k: 'accused', by: OTHER, saw: 'kill' }, { k: 'accused', by: OTHER, saw: 'vent' }, { k: 'accused', by: OTHER, saw: 'shift' }, { k: 'accused', by: OTHER, saw: null }, { k: 'wrongVote', victim: VICTIM }, { k: 'defended', impostor: VICTIM }, { k: 'noAlibi' }, { k: 'only', room },
 ];
 /** What a reason lets the listener believe was seen. Hearsay isn't seeing it. */
@@ -261,6 +313,34 @@ describe("smart bots understand each other's lines, however they are typed", () 
   }
 });
 
+describe('every task on every map', () => {
+  // Half of a two-part task goes by another name ("Upload Data"), and the room after a name nobody knows gets lost.
+  for (const map of ['skeld', 'mira', 'polus'] as const) {
+    it(map, () => {
+      const l = listener(map);
+      const m = getMap(map);
+      const rng = makeRng(23);
+      const wrong = new Map<string, string>();
+      for (const rec of m.def.tasks) for (const [step, ids] of rec.steps.entries()) for (const id of ids) {
+        const room = m.def.rooms.find((x) => x.id === m.stations.get(id)!.room);
+        if (!room || room.outdoor) continue;
+        const task = taskName({ type: rec.type, step });
+        const base = TASK_DEFS[rec.type].name;
+        // Two rooms can share a name: either will do.
+        const here = (x: string | undefined) => l.rooms.find((o) => o.id === x)?.name === room.name;
+        const right = (h: Heard[], doing: boolean) => h.some((x) => x.k === 'self' && here(x.room) && !x.before && (!doing || x.task === base)) && blames()(h) && clears()(h);
+        for (const before of [undefined, l.rooms.find((o) => o.name !== room.name)!.name]) for (const who of [undefined, WHO]) for (let n = 0; n < 8; n++) {
+          const line = typed(render({ k: 'account', room: room.name, task, with: who, before }, rng), (['plain', 'lazy', 'neat', 'chatty'] as const)[n % 4], rng);
+          if (!right(understand(line, 'cyan', l), false)) wrong.set(`${task}${before ? ' before' : ''}${who ? ' with' : ''}`, `"${line}" -> ${say(understand(line, 'cyan', l))}`);
+        }
+        // The way the task list words it.
+        for (const line of [`i was doing ${task} in ${room.name}`, `${task} in ${room.name}`.toLowerCase(), `was in ${room.name} doing ${task} with rex`]) if (!right(understand(line, 'cyan', l), true)) wrong.set(line, say(understand(line, 'cyan', l)));
+      }
+      expect([...wrong].map((w) => w.join(': ')).join('\n')).toBe('');
+    });
+  }
+});
+
 describe('names', () => {
   const crowd = (names: [string, number][]): SmartListener => ({ players: names.map(([name, color], i) => ({ id: `p${i}`, name, color, dead: false })), rooms: getMap('skeld').def.rooms, victim: null, topic: null, previous: null });
   // The one talking is p0.
@@ -268,12 +348,27 @@ describe('names', () => {
   const cases: [string, string][] = [
     // Red is the name of whoever wears pink, so "red" is them, and the one in red goes by "The".
     ['red sus', 'accuse p4'], ['pink sus', 'accuse p4'], ['its the', ''], ['the is sus', 'accuse p1'], ['vote The', 'vote p1'], ['vote the guy in red', 'vote p4'], ['i saw the body', ''], ['i was in the cafe', 'self @cafeteria'],
-    ['its me', ''], ['it was not me', ''], ['blue killed him', 'accuse p2 kill'], ['tell me', ''], ['skip', 'skip'], ['lets skip', 'skip'], ['vote skip', 'skip'], ['skip is sus', 'accuse p3'], ['i was with skip', 'with p3'], ['green vented', 'accuse p3 vent'], ['just skip and move on', 'skip'],
+    ['its me', 'confess'], ['it was not me', ''], ['blue killed him', 'accuse p2 kill'], ['tell me', ''], ['skip', 'skip'], ['lets skip', 'skip'], ['vote skip', 'skip'], ['skip is sus', 'accuse p3'], ['i was with skip', 'with p3'], ['green vented', 'accuse p3 vent'], ['just skip and move on', 'skip'],
     ['i was in admin', 'self @admin'], ['admin', 'self @admin'], ['admin vented', 'accuse p5 vent'], ['orange was in admin', 'saw p5 @admin'], ['white is dead', ''], ['found a dead body in nav', 'body @navigation'],
     ['bob vented', 'accuse p7 vent'], ['xx_bob_xx sus', 'accuse p7'], ['xX_Bob_Xx sus', 'accuse p7'], ['player 3 sus', 'accuse p8'], ['p3 sus', 'accuse p8'], ['player3 sus', 'accuse p8'], ['zoe sus', 'accuse p9'], ['Zoë is lying', 'accuse p9'], ['大きい sus', 'accuse p10'],
   ];
   it('odd ones work and ordinary words stay ordinary', () => {
     expect(cases.flatMap(([line, want]) => (say(understand(line, 'p0', odd)) === want ? [] : [`"${line}": wanted [${want}], got [${say(understand(line, 'p0', odd))}]`])).join('\n')).toBe('');
+  });
+  it('a name two people share means neither, unless something says which', () => {
+    const l = crowd([['Cris', 10], ['Nova', 0], ['nova', 1], ['Rex', 2], ['xX_Rex_Xx', 3], ['Big Bob', 4], ['BIG BOB', 5]]);
+    const rows: [string, string, string?][] = [
+      ['nova vented', ''], ['its nova', ''], ['vote nova', ''], ['nova is safe', ''], ['i was with nova in elec', 'self @electrical'], ['where were you nova', ''], ['i saw nova in nav', ''], ['nova killed rex', ''], ['its nova or rex', ''], ['big bob sus', ''], ['bigbob sus', ''], ['bob sus', ''],
+      ['red vented', 'accuse p1 vent'], ['red nova vented', 'accuse p1 vent'], ['nova (blue) vented', 'accuse p2 vent'], ['nova, the blue one, vented', 'accuse p2 vent'], ['blue nova sus', 'accuse p2'], ['vote red not blue', 'vote p1'], ['orange big bob is lying', 'accuse p5'],
+      ['nova vented', 'accuse p2 vent', 'p2'], ['its nova', 'accuse p1', 'p1'], ['its nova', '', 'p3'], ['red nova vented', 'accuse p1 vent', 'p2'],
+      // Close, but not the same name.
+      ['rex vented', 'accuse p3 vent'], ['xX_Rex_Xx vented', 'accuse p4 vent'],
+    ];
+    expect(rows.flatMap(([line, want, topic]) => { const got = say(understand(line, 'p0', { ...l, topic: topic ?? null })); return got === want ? [] : [`"${line}" (${topic}): wanted [${want}], got [${got}]`]; }).join('\n')).toBe('');
+  });
+  it('two people called Red go by their colours', () => {
+    const l = crowd([['Cris', 10], ['Red', 0], ['red', 1], ['Rex', 2]]);
+    for (const [line, want] of [['red vented', 'accuse p1 vent'], ['its blue', 'accuse p2'], ['i was with red not blue', 'with p1']]) expect(say(understand(line, 'p0', l)), line).toBe(want);
   });
   it('an ordinary word for a name keeps out of ordinary sentences', () => {
     const l = crowd([['Cris', 10], ['Sus', 0], ['Where', 1], ['Not', 2], ['Vote', 3], ['Who', 4], ['Was', 5], ['Lol', 6], ['Ok', 7], ['Vent', 8], ['No', 9]]);
@@ -300,12 +395,44 @@ describe('any input at all', () => {
     for (const odd of ['', ' ', '\n\n', '?', undefined as unknown as string, null as unknown as string, 7 as unknown as string]) expect(understand(odd, 'cyan', l).length).toBe(0);
     understand('red sus', 'nobody', { ...l, players: [], rooms: [], topic: 'gone', previous: 'gone', victim: 'gone' });
   });
-  it('is quick about it, even on lines made to be slow', () => {
-    const nasty = ['a', 'red ', 'vent ', 'i was ', 'in front of ', 'no proof ', 'do you have any proof ', 'and ', 'the ', ', ', '? ', 'saw red in ', 'went out in the ', "'", '\u0301', 'not ', 'bar never moved '].map((w) => w.repeat(400));
+  // One careless pattern can take twice as long for every word added, which freezes the whole server. Lines grow a
+  // few words at a time here, so a bad one is caught while it's merely slow.
+  const LIMIT_MS = 10;
+  const tooSlow = (unit: string): string | null => {
+    for (let n = 4; ; n += 4) {
+      const line = `${unit} `.repeat(n).slice(0, 200);
+      let best = Infinity;
+      // Best of three: the computer may be busy with something else.
+      for (let i = 0; i < 3 && best > LIMIT_MS; i++) {
+        const t = performance.now();
+        understand(line, 'cyan', l);
+        best = Math.min(best, performance.now() - t);
+      }
+      if (best > LIMIT_MS) return `"${unit}" x${n}: ${best.toFixed(0)} ms`;
+      if (line.length === 200) return null;
+    }
+  };
+  /** Every word the parser has heard of, straight from its source. */
+  const known = [...new Set(readFileSync(new URL('../../server/bots/smart/listen.ts', import.meta.url), 'utf8').toLowerCase().match(/[a-z0-9]+/g))];
+  it('takes no longer over any word said again and again', () => {
+    for (const line of Object.values(HEAR).flat()) understand(line[0], 'cyan', l); // warm up
+    const odd = ['@red', '@name', ',', '.', '?', '!', '&', '+1', '^', '->', '/', '(', '*', "'", '\u0301', 'ﷺ', '😂', 'x', 'Player 3', 'xX_Bob_Xx', 'i can', 'in front of', 'no proof', 'do you have any proof', 'bar never moved', 'went out in the', 'saw red in', 'either red', 'one of red', 'red and', 'red and i', 'he said', 'if not', 'who was', 'a'.repeat(40)];
+    expect(known.length).toBeGreaterThan(1500);
+    expect([...known, ...odd].map(tooSlow).filter(Boolean).slice(0, 10)).toEqual([]);
+  });
+  it('takes no longer over any two words taking turns', () => {
+    const count = new Map<string, number>();
+    for (const w of Object.values(HEAR).flat().flatMap(([line]) => line.toLowerCase().split(' '))) count.set(w, (count.get(w) ?? 0) + 1);
+    const common = [...new Set([...[...count].sort((x, y) => y[1] - x[1]).slice(0, 55).map(([w]) => w), 'going', 'being', 'can', 'yes', 'with', 'the', 'a', ','])];
+    const bad: string[] = [];
+    for (const x of common) for (const y of common) if (x !== y && bad.length < 10) bad.push(...[tooSlow(`${x} ${y}`)].filter((w) => w !== null));
+    expect(bad).toEqual([]);
+  });
+  it('reads no further than the game lets anyone type', () => {
     const t = performance.now();
-    for (const line of nasty) for (let i = 0; i < 5; i++) understand(line, 'cyan', l);
-    // 85 of the worst lines there are.
-    expect(performance.now() - t).toBeLessThan(1500);
+    understand('i was in elec with red and then '.repeat(20_000), 'cyan', l);
+    expect(understand(`${'lol '.repeat(60)}red vented`, 'cyan', l)).toEqual([]);
+    expect(performance.now() - t).toBeLessThan(50);
   });
 });
 

@@ -79,10 +79,11 @@ const SPELLINGS: Record<string, string> = {
   scan: 'scans scanned scanning scaned medscan',
   skip: 'skips skipping skipped skippin skiping skp skippy',
   vote: 'votes voting voted votin voteing',
-  saw: 'see seen sees seeing spotted noticed caught watched witnessed passed met spot catch',
+  saw: 'see seen sees seeing spotted noticed watched witnessed passed met spot',
   said: 'say says saying claims claimed claiming claim told tells tell sayin',
   think: 'thinking thinks bet guess guessing reckon assume assuming suspecting feel feeling leaning thinkin',
   believe: 'believed believing believes',
+  admit: 'admitted admits confess confessed confesses confessing',
   know: 'swear promise sure positive convinced certain telling knew knows',
   because: 'bc cuz cause cus coz bcuz becuz becasue bcz since bcs',
   found: 'find finding discovered foud',
@@ -141,9 +142,9 @@ const SHORT: Record<string, string> = {
 };
 /** Words that change nothing. Dropped before looking at what a line says. */
 const FILLER = new Set(`lol lmao lmfao rofl haha hahaha bro bruh brah guys guy man dude dudes fam tbh ngl like literally lit actually basically honestly frankly kinda sorta lowkey highkey really very super pretty rn now already again still just also even ever pls plz please well umm um uh uhh hmm hm hmmm oh ohh ah omg omfg wtf wth tf damn dang
-def definitely defo surely clearly obviously obv totally fs forsure likely probably prob probs prolly maybe perhaps possibly mabye mayb hundred 100 percent the a an this right straight completely whole entire much too tho though ong istg fr frfr sir yo hey hi both seriously apparently seems seem looks look af extremely bit so quite most entirely highly suddenly finally right quickly ofc course xd smh deadass hella mad only ok okay okk k alright quick real rly some been being acting nvm nvmd wait standing stood sitting camping hanging chilling waiting hiding lurking over up`.split(/\s+/));
+def definitely defo surely clearly obviously obv totally fs forsure likely probably prob probs prolly maybe perhaps possibly mabye mayb hundred 100 percent the a an this right straight completely whole entire much too tho though ong istg fr frfr sir yo hey hi both seriously seems seem looks look af extremely bit so quite most entirely highly suddenly right quickly ofc course xd smh deadass hella mad only ok okay okk k alright quick real rly some been being acting wait standing stood sitting camping hanging chilling waiting hiding lurking over up`.split(/\s+/));
 /** Ordinary words. Never read as a typo, and as somebody's name only where a name would fit. */
-const ORDINARY = new Set(`about above across actual add after afk against ago agree all alone along always am any anything apart are area as ask asked asking at away awake back bad bar based be bear beat because before begin behind being believe below best better between big blank block blocks blow blown boat book boring boss bot bots bottom box boy boys brain break bring broke brother brow bug but button buy by call called calling calls camera can care case chance change chat cheat check checked checking child choose class clean close closed cold come comes cool copy could couldnt course crazy cut damage dark day deal did different do does dog done door doors down drink drop during each early easy eat egg eight either else end engine engines enough even evening every everything exact eye eyes face faced faces facing fact fading fair fall falling far fast fate feel few fight file fill fine first five fix floor food for forgot forget four free friend friends from front full fun funny game games garage gary gave get gets getting girl give given giving glad go god gone good got grab gram grand grass grave gravy great greek greet grid ground group grow guess guide half hall hallway hand happen happened hard has hate have having he head hear heard heart hello help her here him his hit hold home hope hot hour house how i idea if ill in info innocent inside instead into is it its job join joke keep keeps kept key keys kick kid kidding kids kind knew know knows lag laggy lame land lane large last late later laugh lead learn least leave left less let lets level life light lights like limb limit limp line lines link list listen lit little live lives living lobby lock locked log long looker looking looks lose loser losing loss lost lot loud love lover low lower luck lucky lunch made main make makes making map match matter may me mean means meet meeting mess met middle might mind mine minute miss missed mom money more morning most mouse move movie much mute my name need needs never new next nice night no nobody noise none noob normal not note nothing noticed now number numbers of off officer often old on once one ones only open opened opens or order other others our out outside own page paint part party pass past pay people person phone pick pile pine ping place plan plant plants play played player players playing pleas please point points pop power press pressed problem push put question quick quiet quit quite race random rather ready real really reason red remember rest ride right ring rise road rock role room rooms rope round rule rules run rush safe said same save saw say scared school score screen second seconds sec see seem seen self sell send sent server set seven shall she shield ship shipping shirt shoot shot should show shown shut sick side silent simple since sing sit six skill skin skit sleep slip slow small smart snip sock some someone something soon sorry sort sound space speak spam spawn speed spend spin spot stand start started stay stayed steal step stick still stop stopped story stuck stuff stupid such suck sun super sure sweet table take taken takes taking talk talking talks tall team tell ten test than thank thanks that the their them then there these they thing things think third this those though three threw throw time timer times tiny today together told tomorrow tonight too took top total touch toward towards town track train tree tried trip true truss try trying turn turned turns twice two type typing ugly under until up upon us use used user using vending very vibes view voice voter wait waited waiting walk walls want wanted wants war was wasted watch water way we weapon wear week weekend welcome well went were what whatever wheel when where which while whine whites who whole why wild will win winner winning wins wire wired wish with without woke woman won wont word words work working works world worse worst worth would write wrong yard year years yell yes yet you young your yours zero venting blame hello seconds single double both nine lag connection internet mic discord mobile keyboard laptop mouse lunch dinner class homework
+const ORDINARY = new Set(`admire admiral apparently suddenly nvm nvmd jk jkjk joke jokes joking kidding trolling mistake mistaken fond foul officer reporter scanner lied fault except besides mean meant about above across actual add after afk against ago agree all alone along always am any anything apart are area as ask asked asking at away awake back bad bar based be bear beat because before begin behind being believe below best better between big blank block blocks blow blown boat book boring boss bot bots bottom box boy boys brain break bring broke brother brow bug but button buy by call called calling calls camera can care case chance change chat cheat check checked checking child choose class clean close closed cold come comes cool copy could couldnt course crazy cut damage dark day deal did different do does dog done door doors down drink drop during each early easy eat egg eight either else end engine engines enough even evening every everything exact eye eyes face faced faces facing fact fading fair fall falling far fast fate feel few fight file fill fine first five fix floor food for forgot forget four free friend friends from front full fun funny game games garage gary gave get gets getting girl give given giving glad go god gone good got grab gram grand grass grave gravy great greek greet grid ground group grow guess guide half hall hallway hand happen happened hard has hate have having he head hear heard heart hello help her here him his hit hold home hope hot hour house how i idea if ill in info innocent inside instead into is it its job join joke keep keeps kept key keys kick kid kidding kids kind knew know knows lag laggy lame land lane large last late later laugh lead learn least leave left less let lets level life light lights like limb limit limp line lines link list listen lit little live lives living lobby lock locked log long looker looking looks lose loser losing loss lost lot loud love lover low lower luck lucky lunch made main make makes making map match matter may me mean means meet meeting mess met middle might mind mine minute miss missed mom money more morning most mouse move movie much mute my name need needs never new next nice night no nobody noise none noob normal not note nothing noticed now number numbers of off officer often old on once one ones only open opened opens or order other others our out outside own page paint part party pass past pay people person phone pick pile pine ping place plan plant plants play played player players playing pleas please point points pop power press pressed problem push put question quick quiet quit quite race random rather ready real really reason red remember rest ride right ring rise road rock role room rooms rope round rule rules run rush safe said same save saw say scared school score screen second seconds sec see seem seen self sell send sent server set seven shall she shield ship shipping shirt shoot shot should show shown shut sick side silent simple since sing sit six skill skin skit sleep slip slow small smart snip sock some someone something soon sorry sort sound space speak spam spawn speed spend spin spot stand start started stay stayed steal step stick still stop stopped story stuck stuff stupid such suck sun super sure sweet table take taken takes taking talk talking talks tall team tell ten test than thank thanks that the their them then there these they thing things think third this those though three threw throw time timer times tiny today together told tomorrow tonight too took top total touch toward towards town track train tree tried trip true truss try trying turn turned turns twice two type typing ugly under until up upon us use used user using vending very vibes view voice voter wait waited waiting walk walls want wanted wants war was wasted watch water way we weapon wear week weekend welcome well went were what whatever wheel when where which while whine whites who whole why wild will win winner winning wins wire wired wish with without woke woman won wont word words work working works world worse worst worth would write wrong yard year years yell yes yet you young your yours zero venting blame hello seconds single double both nine lag connection internet mic discord mobile keyboard laptop mouse lunch dinner class homework
 skill hacker hack hacks cheater rigged unfair impossible annoying toxic mean rude trolling troll throwing sabotage sabotaged sabo reactors meltdown doors emergency cooldown meetings discussion crewmates everyone's group groups split alibi vitals log logs table corner corridor entrance exit upstairs downstairs map`.split(/\s+/));
 
 const NOT = '(?:not|isnt|wasnt|dont|doesnt|didnt|cant|couldnt|never|havent|wont|wouldnt)';
@@ -163,6 +164,15 @@ const PHRASES: [RegExp, string | ((...m: string[]) => string)][] = [
   [/ (person|one|ones|people|he|someone|everyone|anyone) who (?!(?:is|was) it)/g, ' $1 '], [/ (?:pretend|pretended|pretending|pretends)(?: to)?(?: be)?(?: do| doing)? /g, ' fake '],
   [/ (@\w+|me) (?=@\w+ (?:@\w+ )*(and|or) (?:@\w+|me|i) )/g, ' $1 $2 '], [/ (?:less|least|barely|hardly) (?=sus|lying)/g, ' not '], [/ according to (@\w+) ,?/g, ' $1 said '],
   [/ nowhere (?:near|close to|around) /g, ' never near '],
+  // Taking it back, and putting it right.
+  [/ that (?:is|was) me (?!who)/g, ' , '], [/ (?:i am )?(?:so )?sorry (@\w+) ,? ?(?=i |you |it (?:is|was)|that )/g, ' $1 , '],
+  [/ (?:not|you|no|he|nobody|@\w+)(?: (?:is|are|just))* (?:kidding|joking|trolling) /g, ' '], [/ no (?:jokes?|joking|kidding) /g, ' '], [/(?<! be| stop| keep| always| is) (?:i am |i was )?(?:just )?(?:jk|jkjk|kidding|joking|trolling|messing (?:around|with you)|(?:it|that|this) (?:was|is) (?:just |all )?a (?:joke|prank)) /g, ' TAKEBACK '],
+  [/ (?:nvm|nvmd|nevermind|never mind|false alarm|(?:scratch|ignore|disregard|forget) (?:it|that|this|me|what i said)|i take (?:it |that |this )?back(?: what i said)?) /g, ' TAKEBACK '],
+  [/(?<!(?:@\w+|you|he|everyone|they) (?:think|said)| if) i (?:am|was|must be|might be) (?:so |completely |totally |just |probably |prob |clearly )?(?:false|mistaken|lying|tripping)(?= )/g, ' TAKEBACK'], [/(?<! am| do) i lying /g, ' TAKEBACK '], [/ i (?:just )?made (?:it|that|this|everything|all that)(?: all)? up /g, ' TAKEBACK '],
+  [/ maybe (?:it isnt|it wasnt|not) (?=@|he )/g, ' TAKEBACK it isnt '], [/ maybe not (?=[,.]|$)/g, ' TAKEBACK '], [/ (?:sorry|my bad|my mistake|my fault|mb|oops) (?:, )?(?=(?:it isnt|it wasnt|not|wasnt) )/g, ' TAKEBACK '],
+  [/ (?:made|making|makes|make)(?: (?:it|that|this|things|stuff|everything|all|shit|lies))* up /g, ' lying '], [/ (?:except|besides|other than|apart from|minus|excluding)(?: for)? (?=@|he |me )/g, ' except '],
+  [/ (@\w+|he) was (?:the )?(?:last|only) (?:(?:one|person|player) )?to (?:saw|be with|be near|talk to) (@\w+|he) (?:alive )?/g, ' $1 was with $2 '],
+  [/ i was (?:gonna|going to|about to) (?:said|vote) (@\w+|he) (?=but )/g, ' i thought $1 '], [/^ (?:(?:yes|ok|okay|fine|alright|damn|well) )*(?:you|everyone)(?: guys)? (?:got|caught) me (?=[,.]|$)/, ' CONFESS '], [/ (?:caught|catch) /g, ' saw '],
   // Not knowing.
   [/ (?:i |have |got |has |do |honestly )*(?:dunno|(?:dont|didnt) (?:really |even )?know|no (?:idea|clue|info)|not (?:too |really |100 |so |that )?(?:know|certain)|unsure|couldnt (?:said|tell)(?: you)?|need more info)(?= )/g, ' DUNNO'],
   // Asking for reasons.
@@ -189,6 +199,7 @@ const PHRASES: [RegExp, string | ((...m: string[]) => string)][] = [
   [/ (?:(?:has|have|had|got|is|needs|need|bound) )?(?:got to|has to|have to|had to|must|might|may|could|can only|should|would|gotta|need to|needs to)(?: have)? (?:be|been)(?= )/g, ' BE'],
   [/ (?:cant|couldnt|wont|wouldnt|shouldnt|might not|may not)(?: possibly| have| really)* (?:be|been)(?= )/g, ' CANTBE'],
   [/ (?:it|that) (?:isnt|wasnt|is not|is never|CANTBE|doesnt have to be|aint)(?= )/g, ' ITSNOT'], [/ (?:it|that) (?:is|was|BE)(?: always| all| gonna be)?(?= )/g, ' ITS'],
+  [/ (?:no wait|wait no|no sorry|sorry no|(?:sorry |no |wait )?i (?:mean|meant)|correction)(?: ,)?(?: no)?(?: i (?:mean|meant))?(?= (?:ITS|ITSNOT|@|#|he|not) ?)/g, ' CORRECT'], [/ ([^ ]+) (?:no|actually|(?<=@\w+ )sorry) (?=(?:ITS (?:@|he )|vote @|@\w+ (?:[,.]|$)))/g, ' $1 CORRECT '],
   // Places around things.
   [/ in ?front(?: of)?(?: (?:my|me|us|everyone|all|you|he|@\w+|his|your))?(?: (?:own|very|face|eyes|screen|of|you|us))*(?= )/g, ' '],
   [/ kill by /g, ' KILLEDBY '], [/ (?:(?:right|just) )?(?:next to|close to|close by(?= [@#%a-z])|on top of|by|outside of|out of) (?=[@#%a-z])/g, (m) => (/out of $/.test(m) && !/outside/.test(m) ? m : ' near ')],
@@ -223,12 +234,12 @@ const ROOM_NAMES: Record<string, string> = {
 };
 /** Task names by what people call them. Words after a "~" only count after "doing". */
 const TASK_NAMES: Record<string, string> = {
-  'Fix Wiring': 'wires wire wiring', 'Swipe Card': 'card_swipe swipe_card swiping_card swiping_my_card swipe swiping swiped ~card', 'Calibrate Distributor': 'calibrate calibrating calibrated calibration distributor', 'Divert Power': 'divert_power diverting_power divert diverting ~power',
-  'Download Data': 'download upload downloading uploading downloaded uploaded downloads uploads ~data', 'Align Engine Output': 'align_engine aligning_the_engine align_the_engine aligning_engine align aligning', 'Stabilize Steering': 'steering stabilizing', 'Fuel Engines': 'fuel fueling fuelling refueling gas',
+  'Fix Wiring': 'wires wire wiring', 'Swipe Card': 'card_swipe swipe_card swiping_card swiping_my_card swipe swiping swiped ~card', 'Calibrate Distributor': 'calibrate calibrating calibrated calibration distributor', 'Divert Power': 'divert_power diverting_power divert diverting accept_diverted_power accept_power accepting_power accepting_diverted_power accepted_power diverted_power ~power',
+  'Download Data': 'download_data upload_data downloading_data uploading_data download upload downloading uploading downloaded uploaded downloads uploads ~data', 'Align Engine Output': 'align_engine aligning_the_engine align_the_engine aligning_engine align aligning', 'Stabilize Steering': 'steering stabilizing', 'Fuel Engines': 'fuel fueling fuelling refueling gas',
   'Clear Asteroids': 'asteroids asteroid astroids shooting_asteroids', 'Empty Garbage': 'garbage trash chute emptying_the_garbage emptying_trash', 'Submit Scan': '', 'Start Reactor': 'simon_says simon start_reactor starting_reactor', 'Enter ID Code': 'id_code',
-  'Run Diagnostics': 'diagnostics', 'Water Plants': 'water_plants watering_plants plants', 'Buy Beverage': 'drink beverage vending_machine vending', 'Measure Weather': 'weather', 'Sort Samples': 'samples', 'Assemble Artifact': 'artifact', 'Process Data': 'process_data processing_data',
+  'Run Diagnostics': 'diagnostics', 'Water Plants': 'water_plants watering_plants watering_the_plants retrieve_watering_can watering_can plants', 'Buy Beverage': 'drink beverage vending_machine vending', 'Measure Weather': 'weather', 'Sort Samples': 'samples', 'Assemble Artifact': 'artifact', 'Process Data': 'process_data processing_data',
   'Unlock Manifolds': 'manifolds manifold ~numbers', 'Clean O2 Filter': 'filter o2_filter ~leaves', 'Prime Shields': 'prime_shields priming_shields shield_task shields_task', 'Chart Course': 'chart_course charting_course charting chart', 'Insert Keys': '~keys my_keys', 'Scan Boarding Pass': 'boarding_pass',
-  'Align Telescope': 'telescope aligning_telescope aligning_the_telescope align_the_telescope', 'Fill Canisters': 'canisters canister', 'Fix Weather Node': 'weather_node node', 'Monitor Tree': '~tree', 'Open Waterways': 'waterways', 'Reboot Wifi': 'wifi', 'Record Temperature': 'temperature temp', 'Repair Drill': 'drill', 'Replace Water Jug': 'water_jug jug', 'Store Artifacts': 'artifacts', 'Inspect Sample': 'sample',
+  'Align Telescope': 'telescope aligning_telescope aligning_the_telescope align_the_telescope', 'Fill Canisters': 'canisters canister', 'Fix Weather Node': 'start_weather_node weather_node node', 'Monitor Tree': '~tree', 'Open Waterways': 'waterways', 'Reboot Wifi': 'wifi', 'Record Temperature': 'temperature temp', 'Repair Drill': 'drill', 'Replace Water Jug': 'fill_water_jug filling_the_water_jug water_jug jug', 'Store Artifacts': 'artifacts', 'Inspect Sample': 'sample',
 };
 const TASK_LIST = Object.keys(TASK_NAMES);
 const SCAN_TASK = 'Submit Scan';
@@ -247,7 +258,7 @@ const WORTH_FIXING = `killed killing vented venting shifted shapeshifted morphed
 medbay navigation communications admin shields upper lower specimen boiler locker launchpad greenhouse balcony office dropship outside laboratory decontamination oxygen following everyone anyone innocent evidence because reported`.split(/\s+/);
 
 interface Entry { words: string[]; token: string; name: boolean; /** Only after "doing". */ after?: boolean; /** The name as it's spelt, if it's also an ordinary word. */ exact?: string }
-interface Lexicon { key: string; first: Map<string, Entry[]>; loose: { word: string; as: string }[]; fixed: Map<string, string>; /** Where the camera screens are. */ cams: string | null }
+interface Lexicon { key: string; /** Players who share a name: "@same0" is one of the first lot. */ same: number[][]; first: Map<string, Entry[]>; loose: { word: string; as: string }[]; fixed: Map<string, string>; /** Where the camera screens are. */ cams: string | null }
 
 const PLACES = new Set([ROOM_NAMES, TASK_NAMES].flatMap((o) => Object.entries(o).flatMap(([k, v]) => `${k.toLowerCase()} ${v}`.split(' ').filter((w) => /^\w+$/.test(w) && !w.includes('_')))));
 const isOrdinary = (w: string) => ORDINARY.has(w) || PLACES.has(w) || SPELT.has(w) || w in SHORT || FILLER.has(w);
@@ -261,6 +272,7 @@ function lexicon(l: Listener): Lexicon {
   if (known) return known;
   const first = new Map<string, Entry[]>();
   const loose: Lexicon['loose'] = [];
+  const same: number[][] = [];
   const add = (text: string, token: string, more: Partial<Entry> = {}) => {
     const words = split(text).map((w) => flat(w));
     if (!words.length || (first.get(words[0]) ?? []).some((e) => e.words.join(' ') === words.join(' ') && !!e.after === !!more.after && !e.exact)) return;
@@ -271,14 +283,20 @@ function lexicon(l: Listener): Lexicon {
     if (!words.length) return;
     const plain = words.length === 1 && !isOrdinary(words[0]);
     const exact = plain || words.length > 1 || flat(words[0]) in COLOUR_NAMES ? undefined : split(p.name)[0];
-    add(p.name, `@${i}`, { name: true, exact });
-    if (words.length > 1) add(words.join(''), `@${i}`, { name: true });
+    // Two Novas: which one is worked out from the rest of the line, or not at all.
+    const twins = l.players.flatMap((q, j) => (split(q.name).map(flat).join(' ') === words.join(' ') ? [j] : []));
+    if (twins.length > 1 && twins[0] === i) same.push(twins);
+    // Two people called Red: "red" is the colour then.
+    if (twins.length > 1 && words.join('') in COLOUR_NAMES) return;
+    const token = twins.length > 1 ? `@same${same.findIndex((g) => g.includes(i))}` : `@${i}`;
+    add(p.name, token, { name: true, exact });
+    if (words.length > 1) add(words.join(''), token, { name: true });
     if (plain && words[0].length >= 5) loose.push({ word: words[0], as: words[0] });
   });
   // "Bob" for "xX_Bob_Xx", as long as there's only one Bob.
   const cores = l.players.map((p) => split(p.name).map(flat).flatMap((w) => [w, w.replace(/\d+$/, ''), w.replace(/^x+|x+$/g, '')]).filter((w) => /^\p{L}{3,}$/u.test(w) && !isOrdinary(w) && !(w in COLOUR_NAMES)));
-  cores.forEach((c, i) => c.forEach((w) => !cores.some((o, j) => j !== i && o.includes(w)) && !l.players.some((p) => flat(p.name) === w) && add(w, `@${i}`, { name: true })));
-  l.players.forEach((p, i) => /^player\s?\d+$/i.test(p.name) && add(`p${/\d+/.exec(p.name)![0]}`, `@${i}`, { name: true }));
+  cores.forEach((c, i) => c.forEach((w) => !cores.some((o, j) => j !== i && o.includes(w)) && !same.some((g) => g.includes(i)) && !l.players.some((p) => flat(p.name) === w) && add(w, `@${i}`, { name: true })));
+  l.players.forEach((p, i) => /^player\s?\d+$/i.test(p.name) && !same.some((g) => g.includes(i)) && add(`p${/\d+/.exec(p.name)![0]}`, `@${i}`, { name: true }));
   for (const [c, more] of Object.entries(COLOUR_NAMES)) {
     const i = l.players.findIndex((p) => flat(COLORS[p.color]?.name ?? '') === c);
     for (const w of [c, ...more.split(' ').filter(Boolean)]) add(w.replace('_', ' '), i < 0 ? '@x' : `@${i}`);
@@ -291,7 +309,7 @@ function lexicon(l: Listener): Lexicon {
   add('hall', '#x');
   TASK_LIST.forEach((t, i) => [t, ...TASK_NAMES[t].split(' ')].forEach((w) => w && add(w.replace(/_/g, ' ').replace('~', ''), `%${i}`, { after: w.startsWith('~') })));
   for (const w of WORTH_FIXING) loose.push({ word: w, as: w });
-  const lex = { key, first, loose, fixed: new Map<string, string>(), cams: here.has('security') ? `#${here.get('security')}` : null };
+  const lex = { key, first, loose, same, fixed: new Map<string, string>(), cams: here.has('security') ? `#${here.get('security')}` : null };
   lexicons.unshift(lex);
   lexicons.length = Math.min(lexicons.length, 8);
   return lex;
@@ -343,7 +361,7 @@ const BEFORE_NAME = new Set('its vote voting voted with w trust saw by near thin
 const AFTER_NAME = new Set('is was sus vented killed did said isnt wasnt has faked lying scanned safe vents kills clear didnt'.split(' '));
 
 /** Words, slang and typos to tokens, with one space between and around them. */
-function tokens(raw: string, lex: Lexicon): string {
+function tokens(raw: string, lex: Lexicon, topic = -1): string {
   const text = raw.normalize('NFKD').replace(/\p{M}+/gu, '').slice(0, MAX_CHAT_LENGTH + 20).replace(/['’‘`´]/g, '').replace(/\+\s?1\b/g, ' plusone ').replace(/^\s*\^+\s*/, ' plusone ').replace(/\b[wW]\//g, ' with ').replace(/[-=]+>|→/g, ' then ').replace(/[&+]/g, ' and ')
     .replace(/(\p{L})\s*\/\s*(\p{L})/gu, '$1 or $2').replace(/\s[-–—]+\s|[()\n:;*"“”]+|\.{2,}|…/g, ' , ');
   const words: string[] = (text.match(/[\p{L}\p{N}]+|[?!.,]+/gu) ?? []).slice(0, 70);
@@ -373,6 +391,19 @@ function tokens(raw: string, lex: Lexicon): string {
       i += hit.words.length - 1;
     } else out.push(/^[?.,]$/.test(w) ? w : SHORT[w] ?? SPELT.get(w) ?? w);
   }
+  // One of two Novas: "red nova", "nova (red)", or the one we were talking about. Otherwise it could be either, so it's nobody.
+  for (let i = 0; i < out.length; i++) {
+    const group = lex.same[Number(/^@same(\d+)$/.exec(out[i])?.[1] ?? -1)];
+    if (!group) continue;
+    let next = i + 1;
+    while (/^(?:,|the|in|)$/.test(out[next] ?? '-')) next++;
+    const beside = [i - 1, next].find((j) => group.some((p) => out[j] === `@${p}`));
+    out[i] = beside !== undefined ? out[beside] : group.includes(topic) ? `@${topic}` : '@x';
+    if (beside === next) {
+      const end = out[next + 1] === 'one' ? next + 2 : next + 1;
+      out.fill('', i + 1, out[i + 1] === ',' && out[end] === ',' ? end + 1 : end);
+    } else if (beside !== undefined) out[beside] = '';
+  }
   let s = ` ${out.filter(Boolean).join(' ')} `;
   // People on camera are where they are, not where the screen is.
   if (lex.cams) s = s.replace(new RegExp(`( (?:saw|kill|vent)(?: [^,.?]*)?) (?:on|from|through) (?:the )?${lex.cams} `, 'g'), '$1 ');
@@ -384,10 +415,10 @@ function tokens(raw: string, lex: Lexicon): string {
 
 interface Part { link: string; t: string[]; q: boolean; /** Comes after a comma or a full stop. */ fresh: boolean; /** Comes after a full stop. */ stop?: boolean }
 
-const VERBS = new Set('is am was were isnt wasnt dont doesnt didnt did do does cant can could couldnt will wont would have havent has never saw said think know went going left vent kill shift fake sus lying lie imp safe scan vote found report dead follow frame blame trust vouch BE CANTBE ATBODY SELFREPORT KILLEDBY SENSE in on at near with doing got keep keeps kept shifter THERE good legit fine thought lose win'.split(' '));
+const VERBS = new Set('is am was were isnt wasnt dont doesnt didnt did do does cant can could couldnt will wont would have havent has never saw said think know went going left vent kill shift fake sus lying lie imp safe scan vote found report dead follow frame blame trust vouch BE CANTBE ATBODY SELFREPORT KILLEDBY SENSE in on at near with doing got keep keeps kept admit shifter THERE good legit fine thought lose win'.split(' '));
 const SUBJECTS = new Set('i we he you nobody someone everyone body'.split(' '));
-const LINKS = new Set('then but because so while when if unless until before after BEFORETHAT'.split(' '));
-const OPEN = new Set('i we saw think know said that if where who why how what when which trust vouch for about of from to with near and or not vote kill follow blame frame ask is am was were did do does can could would will isnt wasnt didnt dont doesnt cant couldnt wont wouldnt shouldnt ITS ITSNOT BE CANTBE NOWAY KILLEDBY shift found lets anyone everyone in on at only yes no tell let should never between either one my your his doubt stop ask'.split(' '));
+const LINKS = new Set('then but because so while when if unless until before after BEFORETHAT CORRECT'.split(' '));
+const OPEN = new Set('i we saw think know said that if where who why how what when which trust vouch for about of from to with near and or not vote kill follow blame frame ask is am was were did do does can could would will isnt wasnt didnt dont doesnt cant couldnt wont wouldnt shouldnt ITS ITSNOT BE CANTBE NOWAY KILLEDBY shift found lets anyone everyone in on at only yes no tell let should never between either one my your his doubt stop ask thought except'.split(' '));
 const STARTERS = new Set('vote skip lets trust ask stop check where who why what how anyone ITS ITSNOT BE CANTBE'.split(' '));
 const IMPERATIVE = new Set('vote skip trust ask stop check'.split(' '));
 const isWho = (t: string | undefined) => t !== undefined && t[0] === '@';
@@ -425,6 +456,14 @@ function parts(s: string): Part[] {
       cut('', true, w !== ',');
       continue;
     }
+    if (w === 'TAKEBACK' || w === 'CONFESS') {
+      cut('');
+      cur.t.push(w);
+      if (t[i + 1] === 'about' && isWho(t[i + 2])) cur.t.push(t[(i += 2)]);
+      cut('');
+      continue;
+    }
+    if (w === 'stop' && t[i + 1] === 'lying') cut('');
     if (LINKS.has(w)) {
       cut(w);
       continue;
@@ -445,7 +484,7 @@ function parts(s: string): Part[] {
       cur.t.push(w);
       continue;
     }
-    if (cur.t.length && !OPEN.has(last) && full()) {
+    if (cur.t.length && !OPEN.has(last) && full() && !(last === 'admit' && (w === 'ITS' || w === 'he' || isWho(w)))) {
       if ((STARTERS.has(w) && (last !== 'DUNNO' || w === 'skip' || w === 'vote' || (w === 'ITS' && t.slice(i, i + 5).includes('or'))) && !(w === 'skip' && /^(?:dont|ITSNOT|nobody|never)$/.test(cur.t[0])) && !(IMPERATIVE.has(w) && (last === 'you' || (isWho(last) && /^(?:why|did|who|is|was)$/.test(cur.t[0]))))) || (w === 'me' && (t[i + 1] === 'and' || t[i + 1] === 'in')) || (isSubject(w) && VERBS.has(t[group(i)] ?? ''))) cut('');
     }
     cur.t.push(w);
@@ -476,7 +515,7 @@ export function understand(raw: string, speaker: string, l: SmartListener): Hear
   const lex = lexicon(l);
   const index = (id: string | null) => (id === null ? -1 : l.players.findIndex((p) => p.id === id));
   const me = index(speaker);
-  let s = tokens(raw, lex);
+  let s = tokens(raw, lex, index(l.topic));
   if (me >= 0) s = s.replace(new RegExp(` @${me}(?= )`, 'g'), ' me');
   const quick = reaction(raw, s);
   if (quick) return [{ k: quick }];
@@ -539,6 +578,8 @@ class Ear {
         return;
       }
       if (follows && p.link === '' && !p.t.includes('skip')) return;
+      // "Nova killed him, no wait, it was Echo": what was said about Nova goes for Echo instead.
+      if (p.link === 'CORRECT' && this.correct(p, all[i - 1])) return;
       // "Red, where were you": talking to them, not about them.
       if (nameOnly(p) && (next || i > 0) && !p.q) {
         const w = this.people(p.t)[0];
@@ -552,7 +593,8 @@ class Ear {
       this.only = all.length === 1;
       this.ending = !next;
       this.first ??= p;
-      this.part(p);
+      this.prev = all[i - 1];
+      this.part(p, next);
     });
     const out = this.out;
     // Only the last place someone names is where they ended up.
@@ -566,7 +608,7 @@ class Ear {
     const later = selves.filter((h) => h.k === 'self' && !this.early.has(h));
     if (later.length) delete (later[later.length - 1] as { before?: boolean }).before;
     const says = out.some((h) => !['self', 'askWhere', 'askWhy', 'askBody', 'askWho', 'askSaw', 'askTask', 'role'].includes(h.k));
-    if (lead && (says || !out.length) && !(lead === 'disagree' && !out.length && all.length)) out.unshift({ k: lead });
+    if (lead && !out.some((h) => h.k === 'confess') && (says || !out.length) && !(lead === 'disagree' && !out.length && all.length)) out.unshift({ k: lead });
     return out;
   }
 
@@ -664,7 +706,40 @@ class Ear {
     return '@x';
   }
 
-  private part(p: Part): void {
+  /** Puts the last thing said right, if that's all this does. */
+  private correct(p: Part, was?: Part): boolean {
+    const who = this.people(p.t);
+    const last = [...this.out].reverse().find((h) => 'who' in h || h.k === 'body' || h.k === 'self') as (Heard & { who?: string | null; room?: string }) | undefined;
+    if (!last) return false;
+    const room = this.rooms(` ${p.t.join(' ')} `)[0]?.id;
+    if (room && !who.length && p.t.length < 4 && last.room) {
+      last.room = this.room = room;
+      return true;
+    }
+    if (who.length !== 1 || !last.who || !p.t.every((w) => isWho(w) || /^(?:he|ITS|BE|i|said|think|me)$/.test(w) || (w === 'vote' && last.k === 'vote'))) return false;
+    if (/^(?:accuse|vote|clear)$/.test(last.k) && !this.alive(who[0])) return false;
+    // "Not red, i meant blue"
+    if (last.k === 'clear' && was?.t.some((w) => /^(?:ITSNOT|not|isnt|wasnt)$/.test(w))) this.accuse(who[0], null);
+    else last.who = this.id(who[0]);
+    this.about(who[0]);
+    this.subject = who[0];
+    return true;
+  }
+  /** Gives themselves up: "im the impostor", "i killed him", "it was me", "vote me". */
+  private confesses(p: Part, x: string, next: Part | undefined): boolean {
+    if (p.q || next?.link === 'if' || next?.t.some((w) => /^(?:lose|win|saw|regret|false)$/.test(w)) || / (?:not|didnt|dont|never|wasnt|isnt|would|could|if|thought|think|apparently|suddenly|why|who|said|cant|almost|nearly) /.test(x)) return false;
+    const start = '^(?: (?:and|but|so|yes|fine|alright|then|well|honestly|because))*';
+    return / CONFESS /.test(x) || new RegExp(`${start} (?:i am|me) imp `).test(x) || new RegExp(`${start} i (?:did )?kill (?:(?:@\\w+|he|someone|everyone|you|them|in|and|#\\w+) |$)`).test(x) || new RegExp(`${start} i (?:(?:did|done) it|admit(?: it)?) $`).test(x)
+      || (new RegExp(`${start} ITS me $`).test(x) && next?.t[0] !== 'who') || new RegExp(`${start}(?: (?:just|go|ahead|lets|you (?:can|should|guys can)))* vote me(?: (?:out|off|then|now|first|please))* $`).test(x);
+  }
+
+  private part(p: Part, next?: Part): void {
+    if (p.t[0] === 'TAKEBACK') {
+      // Whatever they'd just said, they didn't mean it.
+      this.out = this.out.filter((h) => !/^(?:accuse|vote|confess|either)$/.test(h.k));
+      this.add({ k: 'takeBack' });
+      return this.people(p.t).forEach((i) => this.clear(i));
+    }
     let t = p.t.map((w, i) => (w === 'he' ? this.he(p.t, i) : w));
     // Talking to someone: "red where were you", "where were you red", or whoever spoke last.
     if (t.includes('you') || t.includes('your')) {
@@ -683,7 +758,9 @@ class Ear {
     let x = ` ${t.join(' ')} `;
     const has = (re: RegExp) => re.test(x);
     const who = this.people(x);
-    if (has(/ thought | would i | would we |^ i (?:wish|hope|want|need) /)) return;
+    if (has(/ thought /) && who.length === 1) this.about(who[0]);
+    if (has(/ thought | would i | would we |^ i (?:wish|hope|want|need) | except /)) return;
+    if (this.confesses(p, x, next)) return this.add({ k: 'confess' });
     if (has(/ DUNNO/)) {
       x = x.slice(0, x.indexOf(' DUNNO') + 1);
       if (/^(?: @\w+| but| so| and)* $/.test(x)) return void (who[0] !== undefined && this.about(who[0]));
@@ -707,6 +784,7 @@ class Ear {
       const by = /^\d+$/.test(quote[1]) ? Number(quote[1]) : -1; // somebody, or a colour nobody wears
       const rest = ` ${x.slice(quote[0].length).trim()} `;
       const others = this.people(rest).filter((i) => i !== by);
+      const living = others.filter((i) => this.alive(i));
       const sawMe = /^ (?:me|i|us) /.test(rest) && / saw$/.test(quote[0]);
       if (sawMe) {
         const room = this.rooms(rest)[0]?.id;
@@ -714,7 +792,9 @@ class Ear {
         if (room) this.self(room, null);
         return;
       }
-      if (/ (?:vent|kill|shift|shifter|fake|did it) /.test(rest) && !/ (?:didnt|not|never|wasnt) /.test(rest)) for (const i of others.slice(0, 1)) this.accuse(i, null);
+      // "Red said it was him": that's giving himself up.
+      if (by >= 0 && / said$/.test(quote[0]) && new RegExp(` (?:ITS|BE) @${by} | @${by} (?:is )?(?:imp|kill|did it) `).test(rest) && !/ (?:not|didnt|never|isnt|wasnt) /.test(rest)) return this.accuse(by, null);
+      if (living.length && / (?:vent|kill|shift|shifter|fake|did it) /.test(rest) && !/ (?:didnt|not|never|wasnt) /.test(rest)) this.accuse(living[0], null);
       else if (by >= 0 && / said$/.test(quote[0])) {
         this.told = by;
         this.toldRooms = this.rooms(rest).map((r) => r.id);
@@ -843,6 +923,19 @@ class Ear {
     let x = x0;
     const has = (re: RegExp) => re.test(x);
     const NEG = new RegExp(` (?:ITSNOT|CANTBE|${NOT}|nobody) `);
+    // "I saw red but not blue", "with red not blue": says nothing about blue.
+    const tail = / (?:and )?not (?:@\d+ (?:(?:and|or) )?)+$/.exec(x);
+    const rest = tail?.index === 0 && p.link === 'but' ? ` ${this.prev?.t.join(' ') ?? ''} ` : x.slice(0, (tail?.index ?? 0) + 1);
+    if (tail && / (?:saw|with|near|vote|trust|vouch|safe) |#\d/.test(rest)) {
+      // Trusting red but not blue does say something.
+      if (/ trust /.test(rest) && !NEG.test(rest)) this.people(tail[0]).forEach((i) => this.accuse(i, null));
+      x = `${x.slice(0, tail.index)} `;
+      if (!x.trim()) return;
+    }
+    // "Red was in cafe, blue wasn't"
+    const absent = /^(?: (?:but|and))* @(\d+) (?:wasnt|isnt) $/.exec(x);
+    const before = this.out[this.out.length - 1];
+    if (absent && this.room && this.told !== Number(absent[1]) && before && /^(?:saw|self|with|together|body)$/.test(before.k)) return this.add({ k: 'notIn', who: this.id(Number(absent[1])), room: this.room });
     let who = this.people(x);
     const someone = has(/@/);
     const mine = has(/ (?:i|me|we|us|my) /);
@@ -866,19 +959,22 @@ class Ear {
         return;
       }
       if (has(/ (?:i|we) (?:didnt|dont|never|havent)(?: \w+)? saw /) || / (?:i|we|me) (?:\w+ ){0,2}$/.test(before) && !iSaw) return;
+      // "Red says he saw me vent"
+      if (/ me (?:do |did |go )?$/.test(before)) did = [];
       if (/ (?:can|could|would|will|if|might) (?:\w+ )?$| (?:chance|able|enough|time|how|want|wants|going|here|easy) to $/.test(before)) return;
+      if (what === 'kill' && /^ me /.test(after)) return;
       if (NEG.test(before)) return did.forEach((i) => this.clear(i));
       if (what === 'vent') did = did.filter((i) => !this.engineers.has(i));
       if (did.length) {
         const sure = what === 'fake' ? 'fake' as const : hedged && !iSaw ? null : what;
         // "Red is the shapeshifter" is a guess, unless they say they saw it.
-        for (const i of did.slice(0, 3)) this.accuse(i, / (?:tried|almost|nearly|wanted|try|trying) (?:\w+ )?$/.test(before) || deed[1] === 'shifter' && !iSaw && !has(/ SAWIT /) ? null : sure, room);
+        for (const i of did.slice(0, 3)) this.accuse(i, / (?:tried|almost|nearly|wanted|try|trying) (?:\w+ )?$/.test(before) || deed[1] === 'shifter' && !iSaw && !has(/ SAWIT /) || / admit /.test(before) ? null : sure, room);
         this.subject = did[0];
         if (rooms[0]) this.room = rooms[0].id;
         return;
       }
       if (iSaw && what !== 'fake') this.sawIt = what;
-      if (someone || what === 'fake') return;
+      if ((someone || what === 'fake') && !has(/ lying /)) return;
     }
     if (has(/ BARUP /)) return this.clear(who[0] ?? this.named_());
 
@@ -916,7 +1012,7 @@ class Ear {
     }
 
     // ---- with me ----
-    if (has(/ with (?:me|us) /) || has(/ (?:i|we|me) .*with (?:@|someone)/) || /^(?: (?:was|just|and|alone|in|at|near|to|from|went|left|my|scan|#\d+|\w+ing|%\d+))* with @/.test(x) && this.subject !== null && typeof this.subject !== 'number' || has(/^(?: (?:just|was|ITS|only))* with @/)) {
+    if (has(/ with (?:me|us) /) || has(/ (?:i|we|me) .*with (?:@|someone)/) || /^(?: (?:was|just|and|alone|in|at|on|near|to|from|went|left|my|scan|#\d+|\w+ing|%\d+))* with @/.test(x) && (this.subject === 'i' || this.subject === null && !this.named) || has(/^(?: (?:just|was|ITS|only))* with @/)) {
       const other = has(/ with (?:me|us) /) ? who : this.people(x.slice(x.indexOf(' with ')));
       if (!iSaw) {
         if (has(NEG)) {
@@ -1003,7 +1099,7 @@ class Ear {
         return;
       }
     }
-    const bad = / (?:sus|imp|lying|lie|frame|ATBODY|SELFREPORT|SENSE|evil|bad guy|no alibi|did it|done it|done that|did that)(?= )/.exec(x);
+    const bad = / (?:sus|imp|lying|lie|frame|ATBODY|SELFREPORT|SENSE|evil|bad guy|no alibi|admit|did it|done it|done that|did that)(?= )/.exec(x);
     if (bad) {
       const word = bad[0].trim();
       const before = x.slice(0, bad.index + 1);
@@ -1012,6 +1108,7 @@ class Ear {
       if (word === 'lie' && /^(?: (?:ITS|a|complete|such|pure))* $/.test(before)) {
         // "He wasn't there, that's a lie": we know whose.
         const liar = this.out.find((h) => h.k === 'notIn' || h.k === 'notWith');
+        if (!liar && this.told >= 0) return this.accuse(this.told, null);
         return liar && 'who' in liar ? this.accuse(this.l.players.findIndex((q) => q.id === liar.who), null) : this.add({ k: 'disagree' });
       }
       if (NEG.test(before)) {
@@ -1022,6 +1119,7 @@ class Ear {
       }
       // "Red thinks blue is sus" was dealt with; "I am sus of blue" is about blue.
       if (/ (?:i|me|we) (?:\w+ )?$/.test(before) && !after.length) return;
+      if (word === 'admit' && after.some((i) => !on.includes(i))) on = [];
       if (!on.length || / (?:i|we) (?:am |is )?$/.test(before)) on = word === 'did it' || word === 'did that' ? on : after;
       if (on.length > 1 && !/^(?: \w+)* (?:@\d+ (?:and )?)+(?:is |was |both |all )*$/.test(before)) on = on.slice(-1);
       if (!on.length && !someone && !/ (?:i|me|we|nobody|everyone|someone) /.test(before)) {
@@ -1072,6 +1170,8 @@ class Ear {
     const its = new RegExp(`^(?: (?:and|so|but|i|me|yes|is|ITS|BE|definitely|only|it))*(?: (?:ITS|BE)) (?:either |between |by )*${names}`).exec(x);
     if (its && !(who.length === 1 && who[0] === this.victim && rooms.length)) {
       const witness = this.sawIt;
+      // "Pink was sus but its orange": changed their mind about pink.
+      if (p.link === 'but' || p.link === 'CORRECT') this.out = this.out.filter((h) => h.k !== 'accuse' || h.witness);
       this.people(its[1]).forEach((i) => this.accuse(i, witness));
       this.subject = this.people(its[1])[0] ?? null;
       this.sawIt = null;
@@ -1098,6 +1198,7 @@ class Ear {
     if (p.link === 'because' && !this.out.some((h) => h.k !== 'saw' && h.k !== 'together') && who.length && !mine && this.first === p) this.accuse(who[0], null);
   }
   private only = false;
+  private prev: Part | undefined;
   private ending = false;
   private first: Part | null = null;
   /** Whoever this message is about, if it named anyone. */
@@ -1170,7 +1271,7 @@ class Ear {
       return;
     }
     if (/@x/.test(x) || iSaw) return void (this.room = room);
-    const plain = x.trim().split(' ').every((w) => /^[#%]/.test(w) || (/ing$/.test(w) && /%/.test(x)) || /^(?:i|me|we|us|am|is|was|were|in|on|at|near|to|from|went|going|left|doing|and|with|scan|task|then|my|alone|both|between|got|by|between|did|finish|start|started|walk|because|outside|THERE|do|there|of|have|side|way|area|back|all|together|along|stay|stayed|for|some|other|task|kept|keep|spawn|spawned|ended|checking|checked|check|watching|passing|pass|past|through|table|towards|toward|into|inside|top|bottom|wall|hallway|#x|try|trying|looking|afk|out|off|so|now|cant|see|first|also|only|by|myself|entered|come|thru|via|vitals|lights?|map|room)$/.test(w));
+    const plain = x.trim().split(' ').every((w) => /^[#%]/.test(w) || (/ing$/.test(w) && /%/.test(x)) || /^(?:i|me|we|us|am|is|was|were|in|on|at|near|to|from|went|going|left|doing|and|with|scan|task|then|my|alone|both|between|got|by|between|did|finish|start|started|walk|because|outside|THERE|do|there|of|have|side|way|area|back|all|together|along|stay|stayed|for|some|other|task|kept|keep|spawn|spawned|ended|checking|checked|check|watching|passing|pass|past|through|table|towards|toward|into|inside|top|bottom|wall|hallway|#x|try|trying|looking|afk|out|off|so|now|cant|see|first|also|only|by|myself|entered|come|filled|grabbed|picked|turned|accepted|watered|emptied|replaced|had|thru|via|vitals|lights?|map|room)$/.test(w));
     if (mine || ((this.subject === null || this.subject === 'i') && plain)) {
       if (has(/ we /) && this.named && this.topic >= 0) this.with(this.topic, here[here.length - 1]);
       const early = p.link === 'BEFORETHAT' || p.link === 'after';

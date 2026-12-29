@@ -93,6 +93,9 @@ const TASK_WORDS: Record<string, string[]> = {
   'Open Waterways': ['doing waterways', 'opening the waterways'], 'Reboot Wifi': ['doing wifi', 'rebooting the wifi'], 'Record Temperature': ['doing temperature', 'recording the temperature'],
   'Repair Drill': ['doing the drill', 'fixing the drill'], 'Replace Water Jug': ['doing the water jug', 'replacing the water jug'], 'Store Artifacts': ['doing artifacts', 'storing artifacts'],
   'Inspect Sample': ['doing the sample', 'inspecting the sample'],
+  // Second halves of a task go by another name.
+  'Upload Data': ['doing upload', 'uploading'], 'Accept Diverted Power': ['accepting power', 'doing divert power'], 'Retrieve Watering Can': ['getting the watering can', 'grabbing the watering can'],
+  'Fill Water Jug': ['filling the water jug', 'doing the water jug'], 'Start Weather Node': ['starting the weather node', 'turning on the weather node'],
 };
 
 /** Reasons that point at somebody all by themselves. */
