@@ -15,9 +15,13 @@ export class Judge {
   private readonly at = new Map<string, number>();
   /** Every possible set of impostors, as bits. */
   private sets: number[] = [];
-  private readonly fits = new Map<string, Fit>();
+  /** What's been noted -> how well each of the sets explains it (as a logarithm). */
+  private readonly fits = new Map<string, Float64Array>();
+  /** All of it together, and what that makes of each player. Null: out of date. */
+  private total: Float64Array | null = null;
   private cache: Map<string, number> | null = null;
-  private weights: number[] = [];
+  /** Goes up whenever anything changes. */
+  version = 0;
 
   constructor(
     /** Everyone it could be (leave yourself out when you know it isn't you). */
@@ -33,13 +37,29 @@ export class Judge {
     grow(0, 0, k);
   }
 
+  private changed(): void {
+    this.total = null;
+    this.cache = null;
+    this.version++;
+  }
+
   /** Take something into account. The same key replaces what was there before. */
   note(key: string, fit: Fit): void {
-    this.fits.set(key, fit);
-    this.cache = null;
+    let bits = 0;
+    const imp = (id: string) => {
+      const j = this.at.get(id);
+      return j !== undefined && (bits & (1 << j)) !== 0;
+    };
+    const f = new Float64Array(this.sets.length);
+    this.sets.forEach((b, i) => {
+      bits = b;
+      f[i] = Math.log(Math.max(FLOOR, fit(imp)));
+    });
+    this.fits.set(key, f);
+    this.changed();
   }
   forget(key: string): void {
-    if (this.fits.delete(key)) this.cache = null;
+    if (this.fits.delete(key)) this.changed();
   }
   has(key: string): boolean {
     return this.fits.has(key);
@@ -55,48 +75,31 @@ export class Judge {
     this.note(key, (imp) => (imp(id) ? n : 1));
   }
 
-  private weigh(set: readonly number[], keys?: ReadonlySet<string>): number[] {
-    const w = set.map(() => 1);
-    for (const [key, fit] of this.fits) {
-      if (keys && !keys.has(key)) continue;
-      let max = 0;
-      set.forEach((bits, i) => {
-        const v = Math.max(FLOOR, fit((id) => {
-          const j = this.at.get(id);
-          return j !== undefined && (bits & (1 << j)) !== 0;
-        }));
-        w[i] *= v;
-        if (w[i] > max) max = w[i];
-      });
-      // Keep the numbers in a sensible range.
-      if (max > 0) for (let i = 0; i < w.length; i++) w[i] /= max;
+  private get sums(): Float64Array {
+    if (this.total) return this.total;
+    const t = new Float64Array(this.sets.length);
+    for (const f of this.fits.values()) for (let i = 0; i < t.length; i++) t[i] += f[i];
+    return (this.total = t);
+  }
+
+  /** How likely one player (as a bit) is an impostor, with one noted thing left out if given. */
+  private share(bit: number, without?: Float64Array): number {
+    const t = this.sums;
+    let max = -Infinity;
+    for (let i = 0; i < t.length; i++) max = Math.max(max, t[i] - (without ? without[i] : 0));
+    let [all, on] = [0, 0];
+    for (let i = 0; i < t.length; i++) {
+      const w = Math.exp(t[i] - (without ? without[i] : 0) - max);
+      all += w;
+      if (this.sets[i] & bit) on += w;
     }
-    return w;
-  }
-
-  private work(): Map<string, number> {
-    if (this.cache) return this.cache;
-    this.weights = this.weigh(this.sets);
-    this.cache = this.sum(this.weights);
-    return this.cache;
-  }
-
-  private sum(w: readonly number[]): Map<string, number> {
-    const out = new Map<string, number>(this.ids.map((id) => [id, 0]));
-    let total = 0;
-    this.sets.forEach((bits, i) => {
-      total += w[i];
-      this.ids.forEach((id, j) => {
-        if (bits & (1 << j)) out.set(id, out.get(id)! + w[i]);
-      });
-    });
-    for (const [id, v] of out) out.set(id, total ? v / total : this.impostors / Math.max(1, this.ids.length));
-    return out;
+    return all ? on / all : this.base;
   }
 
   /** How likely this player is an impostor, 0 to 1. */
   p(id: string): number {
-    return this.work().get(id) ?? 0;
+    this.cache ??= new Map(this.ids.map((x, j) => [x, this.share(1 << j)]));
+    return this.cache.get(id) ?? 0;
   }
 
   /** What anyone would say about a player nothing is known about. */
@@ -109,11 +112,11 @@ export class Judge {
    * if it had never happened. Used to give reasons in chat.
    */
   weight(key: string, id: string): number {
-    if (!this.fits.has(key)) return 0;
-    const all = this.p(id);
-    const rest = this.sum(this.weigh(this.sets, new Set([...this.fits.keys()].filter((k) => k !== key)))).get(id) ?? 0;
+    const f = this.fits.get(key);
+    const j = this.at.get(id);
+    if (!f || j === undefined) return 0;
     const odds = (p: number) => Math.log(Math.max(1e-4, p) / Math.max(1e-4, 1 - p));
-    return odds(all) - odds(rest);
+    return odds(this.p(id)) - odds(this.share(1 << j, f));
   }
 
   keys(): string[] {

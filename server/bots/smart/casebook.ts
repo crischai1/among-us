@@ -72,6 +72,7 @@ export class Casebook {
     let m = this.why.get(key);
     if (!m) this.why.set(key, (m = new Map()));
     m.set(id, r);
+    this.sorted.clear();
   }
 
   newRound(): void {
@@ -353,7 +354,14 @@ export class Casebook {
   }
 
   /** What speaks against someone, strongest first. */
-  reasons(id: string): { why: Reason; key: string; weight: number }[] {
+  reasons(id: string): readonly { why: Reason; key: string; weight: number }[] {
+    // Asked for again and again during a meeting, and mostly nothing has changed.
+    if (this.sortedAt !== this.judge.version) {
+      this.sorted.clear();
+      this.sortedAt = this.judge.version;
+    }
+    const known = this.sorted.get(id);
+    if (known) return known;
     const out: { why: Reason; key: string; weight: number }[] = [];
     for (const [key, m] of this.why) {
       const why = m.get(id);
@@ -361,6 +369,10 @@ export class Casebook {
       const weight = this.judge.weight(key, id);
       if (weight > 0.15) out.push({ why, key, weight });
     }
-    return out.sort((a, b) => b.weight - a.weight);
+    out.sort((a, b) => b.weight - a.weight);
+    this.sorted.set(id, out);
+    return out;
   }
+  private readonly sorted = new Map<string, { why: Reason; key: string; weight: number }[]>();
+  private sortedAt = -1;
 }
