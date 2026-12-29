@@ -135,6 +135,38 @@ describe('sabotage', () => {
   });
 });
 
+describe('sabotage, side by side', () => {
+  it('two at the same reactor scanner: one goes over to the other', () => {
+    const h = smartGame({ p5: 'impostor' }, ['p0', 'p1'], { map: 'mira' });
+    h.run(REVEAL_MS + 3000);
+    const right = h.g.map.stations.get('reactor:right')!;
+    for (const id of ['p0', 'p1']) h.put(id, right.x, right.y);
+    h.g.sabotageReadyAt = 0;
+    h.g.handle('p5', { t: 'sabotage', kind: 'reactor' }, h.g.now);
+    h.run(20_000, () => !h.g.sabotage);
+    expect(h.g.sabotage).toBeNull();
+  });
+});
+
+describe('the button', () => {
+  it('gets pressed over something new, not over what everyone already heard', () => {
+    for (const fresh of [true, false]) {
+      const h = smartGame({ p5: 'impostor' }, ['p0'], quiet);
+      let odds = fresh ? 0 : 80;
+      h.brain('p0').mem.susOf = (id) => (id === 'p5' ? odds : 0);
+      h.run(REVEAL_MS + 4000);
+      for (const id of ['p1', 'p2', 'p3', 'p4', 'p5']) h.pins.set(id, spot('navigation'));
+      h.put('p0', spot('storage').x, spot('storage').y);
+      // (The judge is replaced along with the memory's idea of who's who.)
+      h.brain('p0').mem.susOf = (id) => (id === 'p5' ? odds : 0);
+      h.run(1000);
+      odds = 80;
+      h.run(25_000, () => h.g.phase === 'meeting');
+      expect(h.g.phase, `fresh ${fresh}`).toBe(fresh ? 'meeting' : 'playing');
+    }
+  });
+});
+
 describe('staying alive', () => {
   it('walk away from someone they know is dangerous', () => {
     const h = smartGame({ p5: 'impostor' }, ['p0'], quiet);

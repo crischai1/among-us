@@ -1,4 +1,4 @@
-import { DOOR_USE_RANGE, USE_RANGE } from '../../../shared/constants';
+import { BUTTON_RANGE, DOOR_USE_RANGE, USE_RANGE } from '../../../shared/constants';
 import { dist, segDist } from '../../../shared/geom';
 import { stationDistance } from '../../../shared/map/build';
 import type { StationDef } from '../../../shared/map/types';
@@ -21,23 +21,19 @@ export const TUNE = {
   fixers: 1.6,
   /** ms before checking whether anybody did go. */
   leave: 11_000,
-  wary: 0,
-  scared: 0,
-  calm: 8000,
-  escort: 1,
-  check: 1,
-  tail: 1,
-  comms: 1,
   /** Units out of the way that a look at vitals is worth. */
   peek: 500,
+  /** Odds at which we get away from someone when nobody else is around. Any lower and it costs more work than it saves lives. */
+  flee: 0.75,
+  /** Odds at which something new is worth a meeting. */
+  button: 0.75,
+  check: 1,
+  escort: 1,
 };
 
-/** Chance of being an impostor at which we'd rather not be alone with someone. */
+/** Odds of being an impostor at which we'd rather work somewhere else, and at which we don't count on someone at all. */
 const WARY = 0.4;
 const SCARED = 0.55;
-/** Alone with someone who's been right behind us for this long: that's no coincidence. */
-const TAIL_MS = 9000;
-const TAIL_WALK = 450;
 
 /** How a smart bot gets around the ship as a crewmate (and as a ghost). */
 export class SmartCrew extends BotBrain {
@@ -45,13 +41,9 @@ export class SmartCrew extends BotBrain {
   /** The task list as we last saw it: comms being down doesn't make us forget it. */
   private list: TaskView[] = [];
   private planAt = 0;
-  /** Someone who's been around us with nobody else there. */
-  private tail: { id: string; since: number; walked: number; x: number; y: number; at: number } | null = null;
   private haven: { x: number; y: number; key: string } | null = null;
   private check: { x: number; y: number; who: string; until: number } | null = null;
   private nextCheck = 0;
-  /** Got away from someone: get on with it for a bit. */
-  private calmUntil = 0;
   private doorSeen = new Map<string, number>();
 
   override begin(selfId: string, settings: GameSettings, players: number): void {
@@ -61,10 +53,10 @@ export class SmartCrew extends BotBrain {
 
   protected override onPhase(w: BotWorld, now: number): void {
     super.onPhase(w, now);
-    this.tail = null;
     this.haven = null;
     this.check = null;
     this.planAt = 0;
+    this.atStart = null;
     this.peek = null;
     this.nextPeek = now + 20_000 + this.rng() * 15_000;
     this.nextCheck = now + 8000;
@@ -95,8 +87,8 @@ export class SmartCrew extends BotBrain {
   protected override look(w: BotWorld, now: number): void {
     super.look(w, now);
     if (w.impostor || !w.alive) return;
+    this.atStart ??= new Map(w.others().map((p) => [p.id, this.odds(p.id)]));
     const seen = w.visible(now);
-    if (TUNE.tail) this.watchTail(w, seen, now);
     if (TUNE.check) this.missing(w, seen, now);
     // Dead on vitals and we know about where they were: look there before calling everyone.
     for (const [id, at] of this.mem.vitals) {
@@ -105,7 +97,7 @@ export class SmartCrew extends BotBrain {
       this.check = { x: l.x, y: l.y, who: id, until: now + 9000 };
     }
     // Something's wrong: that's the end of the breather.
-    if (this.busyUntil > now + 250 && this.threat(w, seen, now)) this.busyUntil = now + 250;
+    if (this.busyUntil > now + 250 && this.threat(w, seen)) this.busyUntil = now + 250;
   }
 
   /** About how far it is to a room from here. */
@@ -114,30 +106,11 @@ export class SmartCrew extends BotBrain {
     return w.walk(w.x, w.y, `mid:${room}`, at.x, at.y);
   }
 
-  /** Is someone following us around with nobody else there? */
-  private watchTail(w: BotWorld, seen: Seen[], now: number): void {
-    const near = seen.filter((s) => dist(s.x, s.y, w.x, w.y) < 240);
-    const t = this.tail;
-    if (t && now - t.at < 2500 && (!near.length || (near.length === 1 && near[0].id === t.id))) {
-      if (!near.length) return;
-      t.walked += dist(w.x, w.y, t.x, t.y);
-      [t.x, t.y, t.at] = [w.x, w.y, now];
-      return;
-    }
-    this.tail = near.length === 1 && seen.length === 1 ? { id: near[0].id, since: now, walked: 0, x: w.x, y: w.y, at: now } : null;
-  }
-
   /** The one person here with us, if we'd rather not be alone with them. */
-  private threat(w: BotWorld, seen: Seen[], now: number): Seen | null {
+  private threat(w: BotWorld, seen: Seen[]): Seen | null {
     const close = seen.filter((s) => dist(s.x, s.y, w.x, w.y) < 300);
     if (close.length !== 1 || seen.some((s) => s !== close[0] && this.odds(s.id) < WARY)) return null;
-    const [s] = close;
-    const odds = this.odds(s.id);
-    if (odds >= SCARED + TUNE.scared) return s;
-    const danger = this.danger(w);
-    if (odds >= WARY + TUNE.wary && danger > 0.15 && now >= this.calmUntil) return s;
-    const t = this.tail;
-    return TUNE.tail && t?.id === s.id && odds > 0.15 && danger > 0.15 && now >= this.calmUntil && s.id !== this.idle?.follow && t.walked > TAIL_WALK && t.at - t.since > TAIL_MS ? s : null;
+    return this.odds(close[0].id) >= TUNE.flee ? close[0] : null;
   }
 
   /** Two people went off together and only one came back: worth a look. */
@@ -272,6 +245,25 @@ export class SmartCrew extends BotBrain {
     return super.workTick(w, now);
   }
 
+  // Emergency button
+
+  /** Something new came up about someone, and it's not just a feeling. */
+  protected override buttonTick(w: BotWorld, now: number): boolean {
+    const btn = w.map.def.button;
+    if (super.buttonTick(w, now)) return true;
+    if (!TUNE.button || !btn || w.pub!.sabotage || w.priv!.emergencyLeft <= 0) return false;
+    const eta = (w.walk(w.x, w.y, 'button', btn.x, btn.y) / w.speed) * 1000;
+    if (now + eta < w.pub!.buttonReadyAt - 1500) return false;
+    // Whatever we already knew at the last meeting has been talked about.
+    if (!w.others().some((p) => this.living(p.id) && this.odds(p.id) >= TUNE.button && (this.atStart?.get(p.id) ?? 1) < TUNE.button - 0.15)) return false;
+    if (this.go(pointGoal('button', btn.x, btn.y, BUTTON_RANGE, 'button'), now)) return true;
+    if (dist(w.x, w.y, btn.x, btn.y) > BUTTON_RANGE) return false;
+    this.send({ t: 'emergency' });
+    return now < w.pub!.buttonReadyAt + 2000;
+  }
+  /** What we thought of everyone when the round began. */
+  private atStart: Map<string, number> | null = null;
+
   // Staying alive
 
   /** Where the people we trust are, for when we'd rather not be here. */
@@ -290,23 +282,25 @@ export class SmartCrew extends BotBrain {
   }
 
   protected override fleeTick(w: BotWorld, now: number): boolean {
-    const by = this.threat(w, w.visible(now), now);
-    if (by && (!this.haven || now >= this.fleeUntil)) {
+    const by = now >= this.fleeUntil ? this.threat(w, w.visible(now)) : null;
+    if (by) {
       this.haven = this.refuge(w, by, now);
       this.fleeUntil = now + 4500;
-      this.calmUntil = now + 4500 + TUNE.calm;
       this.target = null;
       this.idle = null;
       this.check = null;
       this.peek = null;
-      if (this.tail) this.tail.walked = 0;
     }
     const h = this.haven;
     if (h && now < this.fleeUntil) {
       if (this.go(pointGoal(`safe:${Math.round(h.x)}:${Math.round(h.y)}`, h.x, h.y, 120, h.key || undefined), now)) return true;
+      // Made it. Catch our breath here for a moment.
+      this.haven = null;
+      this.fleeUntil = now + 2500;
+      this.wait(now, 500, 1500);
+      return true;
     }
     this.haven = null;
-    this.fleeUntil = 0;
     return this.checkTick(now) || (!this.target && this.peekTick(w, now));
   }
 
@@ -416,7 +410,7 @@ export class SmartCrew extends BotBrain {
 
   protected override taskTick(w: BotWorld, now: number): boolean {
     const todo = this.list.filter((t) => !t.done && (this.skip.get(t.stationId) ?? 0) < now && w.map.stations.has(t.stationId));
-    if (!todo.length || (w.priv!.commsDown && !TUNE.comms)) return false;
+    if (!todo.length) return false;
     let t = todo.find((x) => x.stationId === this.target);
     if (!t) {
       if (now < this.planAt) return false;
