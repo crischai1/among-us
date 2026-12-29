@@ -41,6 +41,10 @@ export class SmartBrain extends SmartCrew {
     if (!w.impostor && w.alive) file.gather();
   }
 
+  protected override firsthand(id: string): boolean {
+    return this.file.reasons(id).some((r) => /^(?:saw|faked|at|kill|absent|lied|notwithme):/.test(r.key) && r.weight > 0.35);
+  }
+
   protected override newMind(w: BotWorld, ctx: Context, now: number): Mind {
     return new SmartMind(w, this.mem, this.me, ctx, this.rng, now, this.file);
   }

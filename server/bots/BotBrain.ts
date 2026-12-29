@@ -379,6 +379,11 @@ export class BotBrain {
 
   // Emergency button
 
+  /** Enough of a hunch to call a meeting over, with nothing better to do. */
+  protected distrusts(id: string): boolean {
+    return this.mem.susOf(id) >= 26;
+  }
+
   /** Call a meeting over something solid that nobody has dealt with. */
   protected buttonTick(w: BotWorld, now: number): boolean {
     const btn = w.map.def.button;
@@ -390,7 +395,7 @@ export class BotBrain {
     // Someone died on vitals a while ago and there's still no report.
     const missing = [...this.mem.vitals.values()].some((at) => now - at > 9000);
     // Tasks done and a strong hunch: worth talking about.
-    const hunch = !w.priv!.tasks.some((t) => !t.done) && !w.priv!.commsDown && this.jitter('hunch') < 0.3 + this.me.trigger * 0.5 && w.others().some((p) => living(p.id) && this.mem.susOf(p.id) >= 26);
+    const hunch = !w.priv!.tasks.some((t) => !t.done) && !w.priv!.commsDown && this.jitter('hunch') < 0.3 + this.me.trigger * 0.5 && w.others().some((p) => living(p.id) && this.distrusts(p.id));
     if (!solid && !missing && !hunch) return false;
     if (this.go(pointGoal('button', btn.x, btn.y, BUTTON_RANGE, 'button'), now)) return true;
     if (dist(w.x, w.y, btn.x, btn.y) > BUTTON_RANGE) return false;

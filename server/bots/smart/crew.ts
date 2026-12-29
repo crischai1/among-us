@@ -271,11 +271,18 @@ export class SmartCrew extends BotBrain {
     const eta = (w.walk(w.x, w.y, 'button', btn.x, btn.y) / w.speed) * 1000;
     if (now + eta < w.pub!.buttonReadyAt - 1500) return false;
     // Whatever we already knew at the last meeting has been talked about.
-    if (!w.others().some((p) => this.living(p.id) && this.odds(p.id) >= TUNE.button && (this.atStart?.get(p.id) ?? 1) < TUNE.button - 0.15)) return false;
+    if (!w.others().some((p) => this.living(p.id) && this.odds(p.id) >= TUNE.button && this.firsthand(p.id) && (this.atStart?.get(p.id) ?? 1) < TUNE.button - 0.15)) return false;
     if (this.go(pointGoal('button', btn.x, btn.y, BUTTON_RANGE, 'button'), now)) return true;
     if (dist(w.x, w.y, btn.x, btn.y) > BUTTON_RANGE) return false;
     this.send({ t: 'emergency' });
     return now < w.pub!.buttonReadyAt + 2000;
+  }
+  protected override distrusts(id: string): boolean {
+    return this.odds(id) >= WARY && this.firsthand(id);
+  }
+  /** Something we saw ourselves speaks against them, not just what others say. */
+  protected firsthand(_id: string): boolean {
+    return true;
   }
   /** What we thought of everyone when the round began. */
   private atStart: Map<string, number> | null = null;
