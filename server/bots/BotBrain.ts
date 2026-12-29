@@ -9,7 +9,7 @@ import type { GameSettings } from '../../shared/settings';
 import { TASK_DEFS, taskReady } from '../../shared/rules/tasks';
 import type { Phase, SabotageState, TaskView } from '../../shared/types';
 import { ImpostorPlay } from './impostor';
-import { MeetingMind } from './meeting';
+import { MeetingMind, type Context } from './meeting';
 import { Memory, type Proof } from './memory';
 import { Mover } from './mover';
 import { pointGoal, type Goal } from './nav';
@@ -24,6 +24,11 @@ export type Send = (msg: ClientMessage) => void;
 type Work =
   | { kind: 'task'; stationId: string; openedAt: number; doneAt: number }
   | { kind: 'fix'; stationId: string; openedAt: number; nextAt: number; sent: boolean };
+
+/** The impostor half of a bot, as far as the rest of it cares. */
+export type ImpostorSide = Pick<ImpostorPlay, 'killRooms' | 'newRound' | 'tick' | 'onBodies'>;
+/** One bot's side of one meeting. */
+export type Mind = Pick<MeetingMind, 'tick' | 'hear' | 'close' | 'learn'>;
 
 /** How long to wait for the server to open a panel before giving up on it. */
 const OPEN_TIMEOUT = 600;
@@ -41,31 +46,31 @@ export class BotBrain {
   mover: Mover;
   send: Send = () => {};
   private seq = 0;
-  private impostor!: ImpostorPlay;
-  private mind: MeetingMind | null = null;
-  private phase: Phase | null = null;
-  private busyUntil = 0;
-  private lastLook = 0;
-  private work: Work | null = null;
+  protected impostor!: ImpostorSide;
+  protected mind: Mind | null = null;
+  protected phase: Phase | null = null;
+  protected busyUntil = 0;
+  protected lastLook = 0;
+  protected work: Work | null = null;
   /** Station of the task we're heading for. */
-  private target: string | null = null;
-  private targetRange = USE_RANGE;
-  private skip = new Map<string, number>();
+  protected target: string | null = null;
+  protected targetRange = USE_RANGE;
+  protected skip = new Map<string, number>();
   /** Last thing we were doing, for meetings. */
   lastTask: { name: string; room: string } | null = null;
-  private report: { body: SeenBody; at: number } | null = null;
-  private reportedFrom: string | null = null;
-  private response: { key: number; joinAt: number; station: string | null; pickedAt: number } | null = null;
-  private idle: { goal: Goal; until: number; follow: string | null; console: 'cams' | null; stoodSince: number } | null = null;
+  protected report: { body: SeenBody; at: number } | null = null;
+  protected reportedFrom: string | null = null;
+  protected response: { key: number; joinAt: number; station: string | null; pickedAt: number } | null = null;
+  protected idle: { goal: Goal; until: number; follow: string | null; console: 'cams' | null; stoodSince: number } | null = null;
   /** No tagging along until then. */
-  private aloneUntil = 0;
-  private trip: VentTrip | null = null;
-  private tripRolledFor: string | null = null;
-  private nextVitals = 0;
-  private vitalsOpenAt = 0;
-  private fleeUntil = 0;
-  private impostorsLeft = 1;
-  private learned = false;
+  protected aloneUntil = 0;
+  protected trip: VentTrip | null = null;
+  protected tripRolledFor: string | null = null;
+  protected nextVitals = 0;
+  protected vitalsOpenAt = 0;
+  protected fleeUntil = 0;
+  protected impostorsLeft = 1;
+  protected learned = false;
 
   constructor(seed: number) {
     this.rng = makeRng(seed);
@@ -75,12 +80,20 @@ export class BotBrain {
 
   /** A new match starts: forget the last one (but stay the same character). */
   begin(selfId: string, settings: GameSettings, players: number): void {
-    const next = new BotBrain(0);
+    const next = new (this.constructor as new (seed: number) => BotBrain)(0);
     const { rng, me } = this;
     Object.assign(this, next, { rng, me, mover: new Mover(rng) });
     this.w = new BotWorld(selfId, settings);
-    this.impostor = new ImpostorPlay(this, this.w);
+    this.setUp(this.w);
     this.impostorsLeft = Math.min(settings.impostors, players <= 6 ? 1 : players <= 8 ? 2 : 3);
+  }
+
+  /** Make the parts that differ between bot levels. */
+  protected setUp(w: BotWorld): void {
+    this.impostor = new ImpostorPlay(this, w);
+  }
+  protected newMind(w: BotWorld, ctx: Context, now: number): Mind {
+    return new MeetingMind(w, this.mem, this.me, ctx, this.rng, now);
   }
 
   /** What the server sends this player. */
@@ -135,7 +148,7 @@ export class BotBrain {
 
   // ---- phases ----
 
-  private onPhase(w: BotWorld, now: number): void {
+  protected onPhase(w: BotWorld, now: number): void {
     const phase = w.pub!.phase;
     this.phase = phase;
     if (phase === 'playing') {
@@ -157,13 +170,13 @@ export class BotBrain {
       this.impostor.newRound(now);
       this.busyUntil = now + 300 + this.rng() * 1900;
     } else if (phase === 'meeting' && w.pub!.meeting) {
-      this.mind = new MeetingMind(w, this.mem, this.me, {
+      this.mind = this.newMind(w, {
         task: this.lastTask,
         bodyRoom: this.reportedFrom,
         killRooms: this.impostor.killRooms,
         impostorsLeft: this.impostorsLeft,
         oldProofs: new Set(this.oldProofs),
-      }, this.rng, now);
+      }, now);
       for (const p of this.mem.proofs) this.oldProofs.add(p);
       this.learned = false;
     } else if (phase === 'ejection' && !this.learned) {
@@ -176,11 +189,11 @@ export class BotBrain {
       }
     }
   }
-  private oldProofs = new Set<Proof>();
+  protected oldProofs = new Set<Proof>();
 
   // ---- seeing ----
 
-  private look(w: BotWorld, now: number): void {
+  protected look(w: BotWorld, now: number): void {
     const busy = !!w.priv!.openStation;
     const found = this.mem.observe(w, now, busy ? 0.45 : 0.92, this.rng);
     if (w.priv!.vitals && w.alive) {
@@ -199,7 +212,7 @@ export class BotBrain {
   }
 
   /** Polus: flip the switches of shut doors we come up against. */
-  private openDoors(w: BotWorld): void {
+  protected openDoors(w: BotWorld): void {
     if (!w.map.def.manualDoors || !w.alive || w.priv!.venting) return;
     for (const id of w.closedDoors) {
       const d = w.map.doors.get(id);
@@ -207,10 +220,16 @@ export class BotBrain {
     }
   }
 
+  /** Close enough to tell that it isn't there any more. */
+  protected bodyGone(w: BotWorld, body: SeenBody, now: number): boolean {
+    void now;
+    return !w.snap!.bodies.some((b) => b[0] === body.id) && dist(w.x, w.y, body.x, body.y) < REPORT_RANGE;
+  }
+
   /** Walk over and report. Returns false when it's not ours to report any more. */
   reportTick(body: SeenBody, now: number, readyAt: number): boolean {
     const w = this.w!;
-    if (!w.snap!.bodies.some((b) => b[0] === body.id) && dist(w.x, w.y, body.x, body.y) < REPORT_RANGE) return false;
+    if (this.bodyGone(w, body, now)) return false;
     if (dist(w.x, w.y, body.x, body.y) <= REPORT_RANGE - 8 && w.clearSight(w.x, w.y, body.x, body.y)) {
       if (now >= readyAt) {
         this.reportedFrom = w.placeId(body.x, body.y);
@@ -224,7 +243,7 @@ export class BotBrain {
 
   // ---- crew ----
 
-  private crewTick(w: BotWorld, now: number): void {
+  protected crewTick(w: BotWorld, now: number): void {
     if (this.trip) {
       if (this.trip.tick(this, now)) return;
       this.trip = null;
@@ -250,7 +269,7 @@ export class BotBrain {
   }
 
   /** Keep working an open panel. Returns true while busy. */
-  private workTick(w: BotWorld, now: number): boolean {
+  protected workTick(w: BotWorld, now: number): boolean {
     const p = this.work!;
     const stop = () => {
       this.work = null;
@@ -302,10 +321,10 @@ export class BotBrain {
       }
     }
   }
-  private openedAt = 0;
+  protected openedAt = 0;
 
   /** Open a station's panel and settle in. */
-  private open(id: string, work: Work, now: number): void {
+  protected open(id: string, work: Work, now: number): void {
     this.send({ t: 'taskOpen', stationId: id });
     this.openedAt = now;
     this.work = work;
@@ -314,7 +333,7 @@ export class BotBrain {
   // Sabotage
 
   /** Join in on a sabotage when it makes sense, without the whole crew piling on. */
-  private respondTick(w: BotWorld, s: SabotageState, now: number): boolean {
+  protected respondTick(w: BotWorld, s: SabotageState, now: number): boolean {
     if (this.response?.key !== s.startedAt) {
       this.response = { key: s.startedAt, joinAt: now + this.me.reaction + this.rng() * 1500, station: null, pickedAt: 0 };
       const needed = s.kind === 'reactor' || s.kind === 'o2' || s.keypad ? s.stations.length : 1;
@@ -360,8 +379,13 @@ export class BotBrain {
 
   // Emergency button
 
+  /** Enough of a hunch to call a meeting over, with nothing better to do. */
+  protected distrusts(id: string): boolean {
+    return this.mem.susOf(id) >= 26;
+  }
+
   /** Call a meeting over something solid that nobody has dealt with. */
-  private buttonTick(w: BotWorld, now: number): boolean {
+  protected buttonTick(w: BotWorld, now: number): boolean {
     const btn = w.map.def.button;
     if (!btn || w.pub!.sabotage || w.priv!.emergencyLeft <= 0) return false;
     const eta = (w.walk(w.x, w.y, 'button', btn.x, btn.y) / w.speed) * 1000;
@@ -371,7 +395,7 @@ export class BotBrain {
     // Someone died on vitals a while ago and there's still no report.
     const missing = [...this.mem.vitals.values()].some((at) => now - at > 9000);
     // Tasks done and a strong hunch: worth talking about.
-    const hunch = !w.priv!.tasks.some((t) => !t.done) && !w.priv!.commsDown && this.jitter('hunch') < 0.3 + this.me.trigger * 0.5 && w.others().some((p) => living(p.id) && this.mem.susOf(p.id) >= 26);
+    const hunch = !w.priv!.tasks.some((t) => !t.done) && !w.priv!.commsDown && this.jitter('hunch') < 0.3 + this.me.trigger * 0.5 && w.others().some((p) => living(p.id) && this.distrusts(p.id));
     if (!solid && !missing && !hunch) return false;
     if (this.go(pointGoal('button', btn.x, btn.y, BUTTON_RANGE, 'button'), now)) return true;
     if (dist(w.x, w.y, btn.x, btn.y) > BUTTON_RANGE) return false;
@@ -381,7 +405,7 @@ export class BotBrain {
 
   // Scientist
 
-  private vitalsTick(w: BotWorld, now: number): boolean {
+  protected vitalsTick(w: BotWorld, now: number): boolean {
     const b = w.priv!.battery;
     if (!b) return false;
     if (b.open) {
@@ -401,7 +425,7 @@ export class BotBrain {
   // Staying alive
 
   /** Alone with someone we really don't trust: head back to where people are. */
-  private fleeTick(w: BotWorld, now: number): boolean {
+  protected fleeTick(w: BotWorld, now: number): boolean {
     if (now >= this.fleeUntil) {
       const seen = w.visible(now);
       const threat = seen.length === 1 && this.mem.susOf(seen[0].id) >= 38 && dist(seen[0].x, seen[0].y, w.x, w.y) < 260;
@@ -417,7 +441,7 @@ export class BotBrain {
   }
 
   /** People have died and there aren't many of us left. */
-  private danger(w: BotWorld): number {
+  protected danger(w: BotWorld): number {
     const total = w.pub!.players.length;
     const alive = w.others().length + 1;
     return Math.max(0, Math.min(1, ((total - alive) / total) * 1.6)) * this.me.social;
@@ -426,7 +450,7 @@ export class BotBrain {
   // Tasks
 
   /** The next task: a short walk now that also leaves a short walk to the one after. */
-  private chooseTask(w: BotWorld, todo: TaskView[], now: number): TaskView {
+  protected chooseTask(w: BotWorld, todo: TaskView[], now: number): TaskView {
     const danger = this.danger(w);
     const cost = (t: TaskView): number => {
       const st = w.map.stations.get(t.stationId)!;
@@ -448,14 +472,14 @@ export class BotBrain {
     return todo.map((t) => ({ t, c: cost(t) })).reduce((a, b) => (b.c < a.c ? b : a)).t;
   }
   /** Same number every time for the same thing this game, so choices don't flip-flop. */
-  private jitter(key: string): number {
+  protected jitter(key: string): number {
     let v = this.jitters.get(key);
     if (v === undefined) this.jitters.set(key, (v = this.rng()));
     return v;
   }
-  private jitters = new Map<string, number>();
+  protected jitters = new Map<string, number>();
 
-  private taskTick(w: BotWorld, now: number): boolean {
+  protected taskTick(w: BotWorld, now: number): boolean {
     const todo = w.priv!.tasks.filter((t) => !t.done && taskReady(t, now) && (this.skip.get(t.stationId) ?? 0) < now && w.map.stations.has(t.stationId));
     if (!todo.length) return false;
     let t = todo.find((x) => x.stationId === this.target);
@@ -482,7 +506,7 @@ export class BotBrain {
   }
 
   /** Engineers: take the vents when it saves a real walk. */
-  private engineerShortcut(w: BotWorld, st: StationDef, now: number): boolean {
+  protected engineerShortcut(w: BotWorld, st: StationDef, now: number): boolean {
     if (w.priv!.role !== 'engineer' || !w.alive || this.tripRolledFor === st.id || now < w.priv!.ventReadyAt) return false;
     this.tripRolledFor = st.id;
     const direct = w.toStation(w.x, w.y, st.id);
@@ -493,7 +517,7 @@ export class BotBrain {
 
   // Nothing left to do
 
-  private idleTick(w: BotWorld, now: number): void {
+  protected idleTick(w: BotWorld, now: number): void {
     let i = this.idle;
     if (w.priv!.console && (!i || now >= i.until || i.console !== w.priv!.console)) {
       this.send({ t: 'console', kind: w.priv!.console, open: false });
@@ -534,7 +558,7 @@ export class BotBrain {
     }
   }
 
-  private pickIdle(w: BotWorld, now: number): NonNullable<BotBrain['idle']> {
+  protected pickIdle(w: BotWorld, now: number): NonNullable<BotBrain['idle']> {
     if (w.alive) {
       const cams = w.map.def.stations.find((s) => s.kind === 'cams');
       if (cams && !w.priv!.commsDown && this.rng() < this.me.watcher * 0.45) {

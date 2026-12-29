@@ -10,6 +10,7 @@ import { applySettingsPatch, DEFAULT_SETTINGS, type GameSettings } from '../shar
 import { stepPlayer } from '../shared/sim/movement';
 import { ROLES, type EntTuple, type Role, type RoomState } from '../shared/types';
 import { BOT_NAMES, BotBrain } from './bots/BotBrain';
+import { atLevel } from './bots/smart/SmartBrain';
 import { Game } from './game/Game';
 import { INPUT_BURST, queueInput, takeInputs, type Input } from './game/types';
 
@@ -87,9 +88,20 @@ export class ServerRoom {
 
   send(id: string, msg: ServerMessage): void {
     const m = this.members.get(id);
-    if (m?.bot) m.bot.onMessage(msg, this.game?.now ?? 0);
+    if (m?.bot) this.guard(m, () => m.bot!.onMessage(msg, this.game?.now ?? 0));
     else sendWs(m?.ws ?? null, msg);
   }
+
+  /** A bot that trips over something must not take every room on the server down with it. */
+  private guard(m: Member, act: () => void): void {
+    try {
+      act();
+    } catch (e) {
+      if (!this.tripped.has(m.id)) console.error(`Bot ${m.name} failed:`, e);
+      this.tripped.add(m.id);
+    }
+  }
+  private readonly tripped = new Set<string>();
 
   roomState(): RoomState {
     return {
@@ -287,12 +299,16 @@ export class ServerRoom {
       },
       (id, msg) => this.send(id, msg),
     );
-    for (const m of players) m.bot?.begin(m.id, this.game.settings, players.length);
+    for (const m of players) {
+      if (!m.bot) continue;
+      m.bot = atLevel(m.bot, this.settings.botLevel);
+      m.bot.begin(m.id, this.game.settings, players.length);
+    }
     // Bots act once per simulation tick, so they send exactly one input per tick like a real client.
     const game = this.game;
     game.beforeTick = () => {
       for (const m of this.members.values()) {
-        m.bot?.tick(game.now, (msg) => game.handle(m.id, msg, game.now));
+        if (m.bot) this.guard(m, () => m.bot!.tick(game.now, (msg) => game.handle(m.id, msg, game.now)));
       }
     };
     // Anyone disconnected at start is left out of the match.

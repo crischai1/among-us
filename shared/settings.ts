@@ -2,6 +2,7 @@ import type { KillDistance } from './constants';
 
 export type TaskBarUpdates = 'always' | 'meetings' | 'never';
 export type MapId = 'skeld' | 'mira' | 'polus';
+export type BotLevel = 'classic' | 'smart';
 
 export interface GameSettings {
   map: MapId;
@@ -34,6 +35,8 @@ export interface GameSettings {
   shapeshifterChance: number;
   shapeshiftDuration: number;
   shapeshiftCooldown: number;
+  /** How server-played members think. Changes nothing for people. */
+  botLevel: BotLevel;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -67,6 +70,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   shapeshifterChance: 0,
   shapeshiftDuration: 30,
   shapeshiftCooldown: 10,
+  botLevel: 'classic',
 };
 
 type Key = keyof GameSettings;
@@ -121,6 +125,10 @@ export const SETTINGS_SCHEMA: SettingDef[] = [
   num('shapeshifterChance', 'Chance', 'Shapeshifter', 0, 100, 10, '%'),
   num('shapeshiftDuration', 'Shapeshift Duration', 'Shapeshifter', 5, 60, 5, 's'),
   num('shapeshiftCooldown', 'Shapeshift Cooldown', 'Shapeshifter', 5, 60, 2.5, 's'),
+  {
+    key: 'botLevel', label: 'Bot Level', group: 'Bots', type: 'select',
+    options: [{ value: 'classic', label: 'Classic' }, { value: 'smart', label: 'Smart (beta)' }],
+  },
 ];
 
 /** Apply an untrusted patch to settings, dropping unknown keys and clamping values. */

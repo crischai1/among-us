@@ -66,9 +66,15 @@ const say = (h: ReturnType<typeof setup>, id: string, text: string) => h.g.handl
 describe('bots only know what a player would', () => {
   it('have no way to reach the game state', () => {
     const dir = new URL('../../server/bots/', import.meta.url);
-    for (const f of readdirSync(dir)) {
+    const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'));
+    expect(files.length).toBeGreaterThan(12);
+    for (const f of files) {
       const src = readFileSync(new URL(f, dir), 'utf8');
-      expect(src, f).not.toMatch(/from '\.\.\/(game|room|server)/);
+      // Nothing outside this folder but shared code: no game, no room, no server.
+      for (const [, from] of src.matchAll(/(?:from|import)\s*\(?\s*'(\.[^']+)'/g)) {
+        const to = new URL(from, new URL(f, dir)).pathname;
+        expect(to.includes('/server/bots/') || to.includes('/shared/'), `${f} imports ${from}`).toBe(true);
+      }
     }
   });
 

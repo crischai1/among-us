@@ -83,7 +83,7 @@ npm run typecheck
 ```
 
 - **`tests/shared`:** map integrity for every map (shutting a room's doors seals it, the admin table is reachable from all sides, every room and station reachable, pieces don't overlap, doors valid, vent links symmetric, MIRA HQ's single vent network, decon and sensors), deterministic movement and collision, visibility, voting, win conditions, roles, task assignment, sabotage.
-- **`tests/server`:** a full scripted game with a fake clock. Anti-cheat checks: input flooding, out-of-range and through-wall kills, early task completion, invalid vent moves, and no leaks of roles, ghosts, distant players or votes. Network tests use real WebSocket clients, including reconnect. MIRA HQ tests cover the Launchpad start, decontamination, the door log, keypad comms and the Run Diagnostics wait; Polus tests cover manual doors, the seismic stabilizers, Reboot Wifi's wait and the admin map.
+- **`tests/server`:** a full scripted game with a fake clock. Anti-cheat checks: input flooding, out-of-range and through-wall kills, early task completion, invalid vent moves, and no leaks of roles, ghosts, distant players or votes. Network tests use real WebSocket clients, including reconnect. MIRA HQ tests cover the Launchpad start, decontamination, the door log, keypad comms and the Run Diagnostics wait; Polus tests cover manual doors, the seismic stabilizers, Reboot Wifi's wait and the admin map. Bot tests replay whole games and check that a smart bot does exactly the same when everything its character couldn't see is blanked out.
 - **`tests/ui`:** every mini-game renders; the settings panel is read-only for non-hosts.
 
 ## Deploying
@@ -116,6 +116,17 @@ Bots run on the server (`server/bots/`). A bot receives the same filtered messag
 - **Special roles:** engineers take vents as shortcuts, scientists check vitals and call a meeting over an unreported death, and shapeshifters change out of sight before a kill and back after it.
 - **Meetings:** bots say what they saw, give alibis, vouch, ask questions, answer when addressed, and defend themselves. They understand names, colours and room names in chat ("red sus", "where?", "saw blue vent in elec"), notice when someone's story doesn't fit, and remember who made false accusations. Each votes on its own evidence at its own time. Impostors lie, and never vote for each other.
 - A room with only bots left is closed.
+
+### Bot level
+
+**Settings → Bots → Bot Level** picks how well they play. It starts on **Classic** (everything above). **Smart (beta)** plays by the same rules and sees no more than before, but:
+
+- **Moving and tasks:** plans the whole task list in one go (waiting times included), keeps to its own side of a hallway, leaves a sabotage to others when enough of them are closer, checks on people who went missing, looks at vitals when passing by, and keeps the company of people it trusts once it gets dangerous.
+- **Working it out:** keeps every sighting with its time and place, and weighs who *could* have been at a body (vents included) against what everyone claims. It works with the odds of every possible set of impostors, so clearing one player makes the others more likely, and an ejected player's role changes how much their word was worth.
+- **Meetings:** follows much more of what people type, answers the question that was asked, gives a reason with every accusation, points out stories that don't match, and skips when there's too little to go on, unless skipping would lose the game.
+- **Impostors:** weigh who would see a kill and how they'd get away, strike together, fake tasks for as long as the real ones take, sabotage where it pulls people off a body, and stick to one cover story that fits what others could have seen. They follow the talk like a crewmate would, and may let go of a partner who was caught in the act.
+
+Special roles work as before. The bots' code for this is in `server/bots/smart/`, and [`tools/botsim`](tools/botsim/README.md) plays bots against each other to measure it.
 
 Meeting chat uses built-in lines by default, with no network calls. For more natural chat, set a **free-tier** LLM key on the server (it is never sent to clients). Put it in a `.env` file in the project root (copy `.env.example`; `.env` is git-ignored) or set it as a real environment variable, which takes precedence. The server logs which chat mode it's using at startup.
 

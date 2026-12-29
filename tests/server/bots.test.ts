@@ -106,6 +106,21 @@ describe('bots in a room', () => {
     for (let i = 0; i < 20; i++) room.handle(host, { t: 'addBot' }, 0);
     expect(room.memberCount).toBe(15);
   });
+
+  it('a bot that breaks is reported once, and everyone else plays on', () => {
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const room = new ServerRoom('TEST', false);
+    const host = room.addMember('h', 't', 'Host', fakeWs, 0);
+    const [broken, fine] = [room.addBot()!, room.addBot()!, room.addBot()!];
+    room.start(host, 0);
+    vi.spyOn(broken.bot!, 'tick').mockImplementation(() => { throw new Error('oops'); });
+    vi.spyOn(broken.bot!, 'onMessage').mockImplementation(() => { throw new Error('oops'); });
+    const ticked = vi.spyOn(fine.bot!, 'tick');
+    for (let now = TICK_MS; now < 10_000; now += TICK_MS) room.tick(now);
+    expect(ticked.mock.calls.length).toBeGreaterThan(200);
+    expect(report).toHaveBeenCalledTimes(1);
+    report.mockRestore();
+  });
 });
 
 describe('bot chat', () => {
